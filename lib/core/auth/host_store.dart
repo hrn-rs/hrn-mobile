@@ -122,6 +122,11 @@ class HostStore {
     await _save();
   }
 
+  /// Small app preferences ride along in the same store.
+  Future<String?> pref(String key) => _store.read('pref.$key');
+
+  Future<void> setPref(String key, String value) => _store.write('pref.$key', value);
+
   Future<void> activate(String id) async {
     activeId = id;
     await _save();

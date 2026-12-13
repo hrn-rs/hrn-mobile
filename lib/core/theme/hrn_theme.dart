@@ -56,6 +56,7 @@ ThemeData buildTheme(HrnTokens t) {
   );
 
   final hairline = BorderSide(color: t.border);
+  final field = BorderSide(color: t.borderStrong);
   final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Hrn.rControl));
   const buttonSize = Size(Hrn.target, Hrn.target);
 
@@ -89,7 +90,7 @@ ThemeData buildTheme(HrnTokens t) {
       systemOverlayStyle: t.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
     ),
     drawerTheme: DrawerThemeData(
-      backgroundColor: t.panel,
+      backgroundColor: t.isDark ? t.panel : t.surface,
       surfaceTintColor: Colors.transparent,
       scrimColor: t.scrim,
       elevation: 0,
@@ -143,14 +144,14 @@ ThemeData buildTheme(HrnTokens t) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: t.fillSubtle,
+      fillColor: t.isDark ? t.well : t.card,
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
       hintStyle: s(14, t.muted),
       labelStyle: s(13, t.ink3),
       floatingLabelBehavior: FloatingLabelBehavior.never,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(Hrn.rInput), borderSide: hairline),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Hrn.rInput), borderSide: hairline),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(Hrn.rInput), borderSide: field),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Hrn.rInput), borderSide: field),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(Hrn.rInput),
         borderSide: BorderSide(color: t.focus),
