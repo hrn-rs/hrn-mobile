@@ -1,8 +1,8 @@
-name: Build APK
+name: Build
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -10,8 +10,11 @@ on:
 permissions:
   contents: write
 
+env:
+  FLUTTER_VERSION: "3.50.3"
+
 jobs:
-  apk:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +24,15 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
 
       - name: Release keystore
         env:
@@ -36,27 +47,69 @@ jobs:
 
       - name: Version
         run: |
-          echo "HRN_MOBILE_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "HRN_MOBILE_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          fi
+          args="--build-number=${{ github.run_number }}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then args="$args --build-name=${GITHUB_REF_NAME#v}"; fi
+          echo "BUILD_ARGS=$args" >> "$GITHUB_ENV"
 
-      - name: Test and build
+      - name: Build APK
         env:
           HRN_MOBILE_KEYSTORE_PASSWORD: ${{ secrets.HRN_MOBILE_KEYSTORE_PASSWORD }}
           HRN_MOBILE_KEY_ALIAS: ${{ secrets.HRN_MOBILE_KEY_ALIAS }}
           HRN_MOBILE_KEY_PASSWORD: ${{ secrets.HRN_MOBILE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon testReleaseUnitTest assembleRelease
-
-      - run: cp app/build/outputs/apk/release/app-release.apk hrn-mobile.apk
+        run: |
+          flutter build apk --release $BUILD_ARGS
+          cp build/app/outputs/flutter-apk/app-release.apk hrn-mobile.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hrn-mobile
+          name: hrn-mobile-apk
           path: hrn-mobile.apk
 
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Build unsigned IPA
+        run: |
+          args="--build-number=${{ github.run_number }}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then args="$args --build-name=${GITHUB_REF_NAME#v}"; fi
+          flutter build ios --release --no-codesign $args
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry hrn-mobile-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hrn-mobile-ipa
+          path: hrn-mobile-unsigned.ipa
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" hrn-mobile.apk --title "hrn-mobile $GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/hrn-mobile.apk dist/hrn-mobile-unsigned.ipa --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/hrn-mobile.apk dist/hrn-mobile-unsigned.ipa \
+              --title "hrn-mobile $GITHUB_REF_NAME" --generate-notes --latest
+          fi
