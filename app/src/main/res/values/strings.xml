@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">hrn remote</string>
+    <string name="setup_hint">Scan the pairing QR from hrn-desk (Settings, Remote) or type the host address.</string>
+    <string name="scan">Scan pairing QR</string>
+    <string name="scan_prompt">Point at the QR in hrn-desk</string>
+    <string name="address_hint">100.64.0.2:8787</string>
+    <string name="connect">Connect</string>
+    <string name="bad_qr">That QR is not an hrn pairing code.</string>
+    <string name="bad_address">Enter an address like 100.64.0.2:8787.</string>
+    <string name="unreachable">Can\'t reach %1$s (%2$s). Check that the host is on and the phone is on the same network or tailnet.</string>
+</resources>
