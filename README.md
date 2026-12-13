@@ -4,12 +4,24 @@ Phone client for [hrn](https://github.com/hrn-rs/hrn) remote: watch your agents,
 
 From 0.2.0 this is a native Flutter app. Earlier versions were a Kotlin WebView shell around the PWA the daemon serves; that code is in the history up to fafb99e. The app now talks to the daemon's phone listener (`/api/*`) directly. It renders with Impeller (Vulkan or OpenGL ES on Android, Metal on iOS) and uses no WebView.
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/mobile_dark.png" width="210" alt="Transcript, dark"><br><sub>Transcript, dark</sub></td>
+    <td align="center"><img src="docs/assets/mobile_light.png" width="210" alt="Transcript, light"><br><sub>Transcript, light</sub></td>
+    <td align="center"><img src="docs/assets/mobile_approval.png" width="210" alt="Approval card"><br><sub>Approval card</sub></td>
+    <td align="center"><img src="docs/assets/mobile_drawer.png" width="210" alt="Fleet drawer"><br><sub>Fleet drawer</sub></td>
+  </tr>
+</table>
+
 ## Download
 
-- Android: `hrn-mobile.apk` from the [latest release](https://github.com/hrn-rs/hrn-mobile/releases/latest).
-- iPhone: `hrn-mobile-unsigned.ipa` from the same release, for sideloading with SideStore or AltStore. If you do not sideload, scan the pairing QR in Safari and add the web client to the Home Screen.
+- Android: [hrn-mobile.apk](https://github.com/hrn-rs/hrn-mobile/releases/latest/download/hrn-mobile.apk), the latest release (all builds on the [releases page](https://github.com/hrn-rs/hrn-mobile/releases)). Allow installs from your browser or file manager when Android asks.
+- iPhone, native: [hrn-mobile-unsigned.ipa](https://github.com/hrn-rs/hrn-mobile/releases/latest/download/hrn-mobile-unsigned.ipa) is not signed. Sideload it with AltStore or SideStore, which re-sign it with your Apple ID.
+- iPhone, no sideloading: open the pairing link in Safari, then Share, Add to Home Screen. You get the PWA the daemon serves, with the same pairing and approvals.
 
 ## Use
+
+<img src="docs/assets/mobile_pair.png" width="210" alt="Pair screen" align="right">
 
 1. On the computer: hrn-desk, Settings, Remote. Turn the phone listener on and press **Pair a phone**.
 2. On the phone: open hrn and tap **Scan pairing QR**. You can also open the `hrn://pair?...` link, or paste the pairing link or host address and enter the code.
