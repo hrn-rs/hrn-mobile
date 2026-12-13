@@ -152,6 +152,43 @@ class HrnTokens extends ThemeExtension<HrnTokens> {
   HrnTokens lerp(HrnTokens? other, double t) => (other == null || t < 0.5) ? this : other;
 }
 
+/// Depth built from the palette above: only black/white alpha, never a new hue.
+extension HrnDepth on HrnTokens {
+  /// Lifted card face. Light cards are pure white on the porcelain canvas.
+  Color get card => isDark ? const Color(0xFF111217) : const Color(0xFFFFFFFF);
+
+  /// Header strip on a card, one step above its face.
+  Color get cardHeader => isDark ? const Color.fromRGBO(255, 255, 255, 0.022) : const Color(0xFFFAFBFD);
+
+  /// Inset code well inside a card.
+  Color get well => isDark ? const Color(0xFF0A0B0E) : const Color(0xFFF6F7F9);
+
+  /// Top-edge light catch and the rest of the rim, for [RimPainter].
+  Color get rimTop => isDark ? const Color.fromRGBO(255, 255, 255, 0.10) : const Color.fromRGBO(0, 0, 0, 0.07);
+  Color get rimBottom => isDark ? const Color.fromRGBO(255, 255, 255, 0.045) : const Color.fromRGBO(0, 0, 0, 0.085);
+
+  /// Translucent chrome behind the blur on the bars and the dock.
+  Color get glass => isDark ? const Color.fromRGBO(11, 12, 16, 0.72) : const Color.fromRGBO(244, 245, 248, 0.74);
+  Color get glassRaised => isDark ? const Color.fromRGBO(21, 23, 30, 0.78) : const Color.fromRGBO(255, 255, 255, 0.80);
+
+  List<BoxShadow> get cardShadow => isDark
+      ? const [BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.35), offset: Offset(0, 1), blurRadius: 2)]
+      : const [
+          BoxShadow(color: Color.fromRGBO(15, 23, 42, 0.04), offset: Offset(0, 1), blurRadius: 2),
+          BoxShadow(color: Color.fromRGBO(15, 23, 42, 0.08), offset: Offset(0, 6), blurRadius: 18, spreadRadius: -6),
+        ];
+
+  List<BoxShadow> get floatShadow => isDark
+      ? const [
+          BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.40), offset: Offset(0, 2), blurRadius: 6),
+          BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.55), offset: Offset(0, 18), blurRadius: 40, spreadRadius: -10),
+        ]
+      : const [
+          BoxShadow(color: Color.fromRGBO(15, 23, 42, 0.05), offset: Offset(0, 1), blurRadius: 3),
+          BoxShadow(color: Color.fromRGBO(15, 23, 42, 0.12), offset: Offset(0, 16), blurRadius: 36, spreadRadius: -10),
+        ];
+}
+
 /// Radii and type scale, from hrn-desk.
 abstract final class Hrn {
   static const mono = 'CascadiaMono';
@@ -161,5 +198,11 @@ abstract final class Hrn {
   static const rInput = 11.0;
   static const rPrompt = 14.0;
   static const rPanel = 16.0;
+  static const rDock = 22.0;
   static const target = 44.0;
+
+  /// Inner radius for an element inset by [padding] inside a surface of [outer] radius.
+  static double inner(double outer, double padding) => (outer - padding) < 6 ? 6 : outer - padding;
+
+  static const tabular = [FontFeature.tabularFigures()];
 }

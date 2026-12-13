@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_state.dart';
@@ -99,99 +100,152 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         onAddHost: widget.onAddHost,
       ),
-      body: SafeArea(
-        bottom: false,
-        child: _tab == null
-            ? Column(
-                children: [
-                  _Header(onMenu: () => _scaffold.currentState?.openDrawer(), fleet: fleet, tab: null),
-                  Expanded(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Text(
-                          fleet == null || !fleet.loaded ? 'Connecting\u2026' : 'Pick a tab from the list.',
-                          style: TextStyle(fontSize: 14, color: t.muted),
-                        ),
+      body: _tab == null
+          ? Column(
+              children: [
+                _Header(onMenu: () => _scaffold.currentState?.openDrawer(), fleet: fleet, tab: null),
+                Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        fleet == null || !fleet.loaded ? 'Connecting\u2026' : 'Pick a tab from the list.',
+                        style: TextStyle(fontSize: 14, color: t.muted),
                       ),
                     ),
                   ),
-                ],
-              )
-            : _TabView(
-                key: ValueKey(_tab!.tabId),
-                controller: _tab!,
-                role: widget.app.host?.role ?? Role.unknown,
-                onMenu: () => _scaffold.currentState?.openDrawer(),
-              ),
-      ),
+                ),
+              ],
+            )
+          : _TabView(
+              key: ValueKey(_tab!.tabId),
+              controller: _tab!,
+              role: widget.app.host?.role ?? Role.unknown,
+              onMenu: () => _scaffold.currentState?.openDrawer(),
+            ),
     );
   }
 }
 
+const _headerHeight = 58.0;
+
+/// Frosted top bar: menu, title over driver and model, live status pill.
 class _Header extends StatelessWidget {
-  const _Header({required this.onMenu, required this.fleet, required this.tab, this.trailing});
+  const _Header({required this.onMenu, required this.fleet, required this.tab, this.offline = false});
 
   final VoidCallback onMenu;
   final FleetController? fleet;
   final MuxTab? tab;
-  final Widget? trailing;
+  final bool offline;
 
   @override
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     final needs = fleet?.needsYouCount ?? 0;
-    final sub = tab == null
-        ? ''
-        : [
-            tab!.driver,
-            if (tab!.model != null) tab!.model!,
-            statusWord(tab!),
-          ].where((s) => s.isNotEmpty).join('  \u00B7  ');
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: t.border)),
-      ),
-      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
-      child: Row(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              HrnIconButton(icon: const Icon(Icons.menu_rounded), tooltip: 'Tabs', onPressed: onMenu),
-              if (needs > 0)
-                Positioned(
-                  right: 6,
-                  top: 7,
-                  child: SizedBox.square(
-                    dimension: 7,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: t.warn),
-                    ),
+    final top = MediaQuery.paddingOf(context).top;
+    final sub = tab == null ? '' : [tab!.driver, ?tab!.model].where((s) => s.isNotEmpty).join('  \u00B7  ');
+    final word = tab == null ? '' : (offline ? 'reconnecting' : statusWord(tab!));
+    return Glass(
+      fill: t.glass,
+      shadow: false,
+      rim: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: t.border)),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(4, top, 12, 0),
+          child: SizedBox(
+            height: _headerHeight,
+            child: Row(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    HrnIconButton(icon: const Icon(Icons.menu_rounded), tooltip: 'Tabs', onPressed: onMenu),
+                    if (needs > 0)
+                      Positioned(
+                        right: 7,
+                        top: 8,
+                        child: IgnorePointer(
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: t.warn,
+                              border: Border.all(color: t.surface, width: 1.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tab == null ? 'hrn' : (tab!.title.isEmpty ? tab!.id : tab!.title),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 1.25,
+                          fontWeight: FontWeight.w600,
+                          color: t.ink,
+                          letterSpacing: -0.25,
+                        ),
+                      ),
+                      if (sub.isNotEmpty) ...[
+                        const SizedBox(height: 1),
+                        Mono(sub, size: 10.5, color: t.muted, maxLines: 1),
+                      ],
+                    ],
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tab == null ? 'hrn' : (tab!.title.isEmpty ? tab!.id : tab!.title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: t.ink, letterSpacing: 0),
-                ),
-                if (sub.isNotEmpty) Mono(sub, size: 10.5, color: t.muted, maxLines: 1),
+                if (word.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  StatusPill(state: offline ? LiveState.offline : liveState(tab!), word: word),
+                ],
               ],
             ),
           ),
-          ?trailing,
-        ],
+        ),
       ),
     );
+  }
+}
+
+/// Reports its child's size after layout; the dock uses it to pad the transcript.
+class _Measure extends SingleChildRenderObjectWidget {
+  const _Measure({required this.onSize, super.child});
+
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasure(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasure renderObject) => renderObject.onSize = onSize;
+}
+
+class _RenderMeasure extends RenderProxyBox {
+  _RenderMeasure(this.onSize);
+
+  ValueChanged<Size> onSize;
+  Size? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (size != _last) {
+      _last = size;
+      final s = size;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onSize(s));
+    }
   }
 }
 
@@ -208,6 +262,7 @@ class _TabView extends StatefulWidget {
 
 class _TabViewState extends State<_TabView> {
   final _scroll = ScrollController();
+  double _dock = 72;
 
   @override
   void dispose() {
@@ -224,6 +279,7 @@ class _TabViewState extends State<_TabView> {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     final c = widget.controller;
+    final top = MediaQuery.paddingOf(context).top + _headerHeight;
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
@@ -232,35 +288,27 @@ class _TabViewState extends State<_TabView> {
         final approval = c.pendingApproval;
         final busy = c.busyActions.firstOrNull ?? '';
         final items = _items(c, canControl, busy);
-        return Column(
+        return Stack(
           children: [
-            _Header(
-              onMenu: widget.onMenu,
-              fleet: c.fleet,
-              tab: tab,
-              trailing: c.streamState == StreamState.offline
-                  ? Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Mono('reconnecting', size: 10.5, color: t.muted),
-                    )
-                  : null,
-            ),
-            Expanded(
+            Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () => FocusScope.of(context).unfocus(),
                 child: items.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(32),
-                          child: Text(
-                            c.streamState == StreamState.live
-                                ? (tab?.structured ?? true)
-                                      ? 'No turns yet. Send the first prompt below.'
-                                      : 'This is a terminal tab. hrn-desk shows its screen; the phone shows structured tabs.'
-                                : 'Loading\u2026',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 14, height: 1.5, color: t.muted),
+                    ? Padding(
+                        padding: EdgeInsets.only(top: top, bottom: _dock),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Text(
+                              c.streamState == StreamState.live
+                                  ? (tab?.structured ?? true)
+                                        ? 'No turns yet. Send the first prompt below.'
+                                        : 'This is a terminal tab. hrn-desk shows its screen; the phone shows structured tabs.'
+                                  : 'Loading\u2026',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 14, height: 1.5, color: t.muted),
+                            ),
                           ),
                         ),
                       )
@@ -268,7 +316,7 @@ class _TabViewState extends State<_TabView> {
                         controller: _scroll,
                         reverse: true,
                         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                        padding: EdgeInsets.fromLTRB(16, top + 14, 16, _dock + 18),
                         itemCount: items.length,
                         itemBuilder: (context, i) => items[items.length - 1 - i],
                         findChildIndexCallback: (key) {
@@ -278,36 +326,75 @@ class _TabViewState extends State<_TabView> {
                       ),
               ),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(10, 0, 10, 10 + MediaQuery.paddingOf(context).bottom),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (approval != null) ...[
-                    ApprovalCard(
-                      key: ValueKey(approval.id),
-                      request: approval,
-                      canControl: canControl,
-                      busy: const {'approve', 'always', 'deny'}.contains(busy) ? busy : '',
-                      onApprove: () async => _error(await c.approve(approval) ? null : c.actionError),
-                      onAlways: () async => _error(await c.approve(approval, always: true) ? null : c.actionError),
-                      onDeny: () async => _error(await c.deny(approval) ? null : c.actionError),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: _dock + 28,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [t.surface.withValues(alpha: 0), t.surface.withValues(alpha: 0.82)],
                     ),
-                    const SizedBox(height: 8),
-                  ],
-                  if (canControl)
-                    Composer(
-                      working: c.working,
-                      stopping: busy == 'stop',
-                      enabled: tab != null && tab.status != TabStatus.exited,
-                      onStop: () async => _error(await c.stop() ? null : c.actionError),
-                      onSend: (text) async {
-                        final ok = await c.send(text);
-                        if (!ok) _error(c.actionError);
-                        return ok;
-                      },
-                    ),
-                ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _Header(
+                onMenu: widget.onMenu,
+                fleet: c.fleet,
+                tab: tab,
+                offline: c.streamState == StreamState.offline,
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _Measure(
+                onSize: (s) {
+                  if (mounted && (s.height - _dock).abs() > 0.5) setState(() => _dock = s.height);
+                },
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(10, 0, 10, 10 + MediaQuery.paddingOf(context).bottom),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (approval != null) ...[
+                        ApprovalCard(
+                          key: ValueKey(approval.id),
+                          request: approval,
+                          canControl: canControl,
+                          busy: const {'approve', 'always', 'deny'}.contains(busy) ? busy : '',
+                          onApprove: () async => _error(await c.approve(approval) ? null : c.actionError),
+                          onAlways: () async => _error(await c.approve(approval, always: true) ? null : c.actionError),
+                          onDeny: () async => _error(await c.deny(approval) ? null : c.actionError),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (canControl)
+                        Composer(
+                          working: c.working,
+                          stopping: busy == 'stop',
+                          enabled: tab != null && tab.status != TabStatus.exited,
+                          onStop: () async => _error(await c.stop() ? null : c.actionError),
+                          onSend: (text) async {
+                            final ok = await c.send(text);
+                            if (!ok) _error(c.actionError);
+                            return ok;
+                          },
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -370,23 +457,18 @@ class _WorkingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-      child: Pulse(
-        builder: (context, v) => Row(
-          children: [
-            SizedBox.square(
-              dimension: 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: t.ink.withValues(alpha: 0.3 + 0.6 * v),
-                ),
-              ),
+      padding: const EdgeInsets.fromLTRB(4, 6, 2, 6),
+      child: Row(
+        children: [
+          const LiveDot(state: LiveState.working, size: 6),
+          const SizedBox(width: 10),
+          Shimmer(
+            child: Text(
+              'Working',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: t.ink3),
             ),
-            const SizedBox(width: 9),
-            Text('Working', style: TextStyle(fontSize: 13, color: t.ink3)),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

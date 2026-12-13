@@ -8,8 +8,9 @@ import '../../ui/primitives.dart';
 import 'transcript_model.dart';
 
 const toolPreviewLines = 10;
+const _motion = Duration(milliseconds: 220);
 
-/// Flush-left user turn: label row, then the prompt in the desk's quiet prompt block.
+/// Flush-left user turn: label row, then the prompt on a lifted card.
 class UserTurn extends StatefulWidget {
   const UserTurn({super.key, required this.turn});
 
@@ -26,63 +27,66 @@ class _UserTurnState extends State<UserTurn> {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     final turn = widget.turn;
-    final meta = <String>[
-      switch (turn.state) {
-        TurnState.running => 'running',
-        TurnState.error => 'failed',
-        TurnState.done =>
-          (turn.endedMs != null && turn.startedMs != null && turn.endedMs! > turn.startedMs!)
-              ? duration(turn.endedMs! - turn.startedMs!)
-              : '',
-      },
-      ?turn.model,
-    ].where((s) => s.isNotEmpty).join('  \u00B7  ');
+    final took = (turn.state == TurnState.done && turn.endedMs != null && turn.startedMs != null)
+        ? (turn.endedMs! > turn.startedMs! ? duration(turn.endedMs! - turn.startedMs!) : '')
+        : '';
     final text = turn.userText.trim();
     final long = text.length > 600 || '\n'.allMatches(text).length > 7;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Row(
-            children: [
-              Text(
-                'You',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: t.ink2, letterSpacing: 0),
-              ),
-              const SizedBox(width: 8),
-              Mono(clock(turn.startedMs ?? 0), size: 10.5, color: t.faint),
-              const Spacer(),
-              Flexible(
-                child: Mono(meta, size: 10.5, color: turn.state == TurnState.running ? t.ink2 : t.faint, maxLines: 1),
-              ),
-            ],
+          padding: const EdgeInsets.only(left: 2),
+          child: SizedBox(
+            height: 24,
+            child: Row(
+              children: [
+                Text(
+                  'You',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: t.ink2, letterSpacing: 0),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  clock(turn.startedMs ?? 0),
+                  style: monoStyle(context, 10.5, t.faint).copyWith(fontFeatures: Hrn.tabular),
+                ),
+                const Spacer(),
+                if (turn.model != null) ...[
+                  Flexible(child: Mono(turn.model!, size: 10.5, color: t.faint, maxLines: 1)),
+                  const SizedBox(width: 8),
+                ],
+                if (turn.state == TurnState.running)
+                  const Pill('running', leading: LiveDot(state: LiveState.working, size: 5))
+                else if (turn.state == TurnState.error)
+                  const Pill('failed', tone: PillTone.err)
+                else if (took.isNotEmpty)
+                  Pill(took),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 8),
-        GestureDetector(
-          onTap: long ? () => setState(() => open = !open) : null,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: t.fillHover,
-              borderRadius: BorderRadius.circular(Hrn.rPrompt),
-              border: Border.all(color: t.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  text,
-                  maxLines: long && !open ? 7 : null,
-                  overflow: long && !open ? TextOverflow.fade : null,
-                  style: TextStyle(fontSize: 15, height: 1.55, color: t.ink, letterSpacing: 0),
-                ),
-                if (long) ...[
-                  const SizedBox(height: 6),
-                  Text(open ? 'Show less' : 'Show more', style: TextStyle(fontSize: 12.5, color: t.muted)),
+        Surface(
+          radius: Hrn.rPrompt,
+          child: InkWell(
+            onTap: long ? () => setState(() => open = !open) : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    text,
+                    maxLines: long && !open ? 7 : null,
+                    overflow: long && !open ? TextOverflow.fade : null,
+                    style: TextStyle(fontSize: 15, height: 1.55, color: t.ink, letterSpacing: -0.05),
+                  ),
+                  if (long) ...[
+                    const SizedBox(height: 6),
+                    Text(open ? 'Show less' : 'Show more', style: TextStyle(fontSize: 12.5, color: t.muted)),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -91,7 +95,38 @@ class _UserTurnState extends State<UserTurn> {
   }
 }
 
-/// Quiet reasoning disclosure: one muted row, the text behind a 1 px left rule.
+/// Ring with a core: the reasoning glyph. The core breathes while the model thinks.
+class _ThoughtGlyph extends StatelessWidget {
+  const _ThoughtGlyph({required this.live});
+
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    Widget glyph(double v) => Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: live ? t.ink3 : t.muted, width: 1.3),
+      ),
+      alignment: Alignment.center,
+      child: SizedBox.square(
+        dimension: 4,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: live ? t.ink.withValues(alpha: 0.35 + 0.6 * v) : t.muted,
+          ),
+        ),
+      ),
+    );
+    return live ? RepaintBoundary(child: Pulse(builder: (context, v) => glyph(v))) : glyph(1);
+  }
+}
+
+/// Reasoning disclosure: a header row, the text behind a rounded rail.
 class ReasoningBlock extends StatefulWidget {
   const ReasoningBlock({super.key, required this.block});
 
@@ -122,25 +157,35 @@ class _ReasoningBlockState extends State<ReasoningBlock> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
-          onTap: hasText ? () => setState(() => open = !isOpen) : null,
-          borderRadius: BorderRadius.circular(6),
+          onTap: hasText
+              ? () {
+                  haptic(Haptic.select);
+                  setState(() => open = !isOpen);
+                }
+              : null,
+          borderRadius: BorderRadius.circular(Hrn.rControl),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: Hrn.target),
             child: Row(
               children: [
-                Pulse(
+                const SizedBox(width: 1),
+                _ThoughtGlyph(live: b.live),
+                const SizedBox(width: 9),
+                Shimmer(
                   active: b.live,
-                  builder: (context, v) => Icon(
-                    Icons.blur_on_rounded,
-                    size: 13,
-                    color: b.live ? t.ink.withValues(alpha: 0.35 + 0.6 * v) : t.muted,
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: t.ink3, letterSpacing: 0),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(label, style: TextStyle(fontSize: 13, color: t.ink3, letterSpacing: 0)),
                 if (hasText) ...[
-                  const SizedBox(width: 4),
-                  Icon(isOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 16, color: t.faint),
+                  const SizedBox(width: 3),
+                  AnimatedRotation(
+                    turns: isOpen ? 0 : -0.25,
+                    duration: _motion,
+                    curve: Curves.easeOutCubic,
+                    child: Icon(Icons.expand_more_rounded, size: 16, color: t.faint),
+                  ),
                 ],
                 if (preview.isNotEmpty) ...[
                   const SizedBox(width: 6),
@@ -157,18 +202,45 @@ class _ReasoningBlockState extends State<ReasoningBlock> {
             ),
           ),
         ),
-        if (isOpen)
-          Container(
-            margin: const EdgeInsets.only(left: 6, bottom: 4),
-            padding: const EdgeInsets.only(left: 14, top: 2, bottom: 2),
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: t.reasoningRule)),
-            ),
-            child: Text(
-              b.text.trim(),
-              style: TextStyle(fontSize: 13.5, height: 1.6, color: t.reasoningInk, letterSpacing: 0),
-            ),
+        ClipRect(
+          child: AnimatedSize(
+            duration: _motion,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topLeft,
+            child: isOpen
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 7,
+                          top: 3,
+                          bottom: 3,
+                          child: Container(
+                            width: 1.5,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(1),
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [t.borderStrong, t.reasoningRule],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 24, right: 4),
+                          child: Text(
+                            b.text.trim(),
+                            style: TextStyle(fontSize: 13.5, height: 1.6, color: t.reasoningInk, letterSpacing: 0),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
+        ),
       ],
     );
   }
@@ -238,6 +310,103 @@ String toolSubject(String arguments) {
   return '';
 }
 
+/// Card header strip: framed icon, title, then trailing marks. Hairline below when a body follows.
+class _CardHeader extends StatelessWidget {
+  const _CardHeader({required this.icon, required this.title, required this.trailing, this.onTap, this.iconColor});
+
+  final IconData icon;
+  final Widget title;
+  final List<Widget> trailing;
+  final VoidCallback? onTap;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    return Material(
+      color: t.cardHeader,
+      child: InkWell(
+        onTap: onTap == null
+            ? null
+            : () {
+                haptic(Haptic.select);
+                onTap!();
+              },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: Hrn.target),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(10, 0, trailing.isNotEmpty && trailing.last is CopyButton ? 2 : 12, 0),
+            child: Row(
+              children: [
+                IconChip(icon, color: iconColor),
+                const SizedBox(width: 10),
+                Expanded(child: title),
+                ...trailing,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.state});
+
+  final ToolState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    Widget ring(Color c, IconData i) => Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: c.withValues(alpha: 0.12),
+        border: Border.all(color: c.withValues(alpha: 0.28)),
+      ),
+      alignment: Alignment.center,
+      child: Icon(i, size: 11, color: c),
+    );
+    return switch (state) {
+      ToolState.running => const SizedBox(
+        width: 18,
+        child: Center(child: LiveDot(state: LiveState.working)),
+      ),
+      ToolState.ok => ring(t.ok, Icons.check_rounded),
+      ToolState.error => ring(t.err, Icons.close_rounded),
+    };
+  }
+}
+
+/// Recessed code well: one shade below the card, with a soft inner top edge.
+class _Well extends StatelessWidget {
+  const _Well({required this.child, this.padding = const EdgeInsets.fromLTRB(12, 10, 12, 11)});
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.well,
+        border: Border(top: BorderSide(color: t.border)),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0, 0.06, 1],
+          colors: [t.isDark ? const Color(0xFF060709) : const Color(0xFFF1F2F5), t.well, t.well],
+        ),
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
 class ToolCard extends StatefulWidget {
   const ToolCard({super.key, required this.block});
 
@@ -258,7 +427,8 @@ class _ToolCardState extends State<ToolCard> {
     final kind = toolKind(b.name);
     final subject = toolSubject(b.arguments).isNotEmpty ? toolSubject(b.arguments) : (b.title ?? '');
     final failed = b.state == ToolState.error;
-    final lines = b.output.trimRight().isEmpty ? const <String>[] : b.output.trimRight().split('\n');
+    final output = b.output.trimRight();
+    final lines = output.isEmpty ? const <String>[] : output.split('\n');
     final isOpen = lines.isNotEmpty && (open ?? true);
     final tail = b.state != ToolState.ok;
     var shown = lines;
@@ -267,106 +437,126 @@ class _ToolCardState extends State<ToolCard> {
       hidden = lines.length - toolPreviewLines;
       shown = tail ? lines.sublist(hidden) : lines.sublist(0, toolPreviewLines);
     }
-    final meta = [
-      if (b.exitCode != null && b.exitCode != 0) 'exit ${b.exitCode}',
-      if (b.durationMs != null) duration(b.durationMs),
-    ].join('  \u00B7  ');
+    final exit = b.exitCode != null && b.exitCode != 0;
 
-    return HairlineCard(
-      borderColor: failed ? t.err.withValues(alpha: 0.28) : null,
+    return Surface(
+      rim: failed ? t.err.withValues(alpha: 0.30) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
+          _CardHeader(
+            icon: toolIcon(kind),
+            iconColor: failed ? t.err : null,
             onTap: lines.isEmpty ? null : () => setState(() => open = !isOpen),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Hrn.target),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  children: [
-                    Icon(toolIcon(kind), size: 15, color: t.ink3),
-                    const SizedBox(width: 9),
-                    Text(
-                      toolLabel(kind, b.name),
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: t.ink2, letterSpacing: 0),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(child: Mono(subject, size: 12, color: t.ink3, maxLines: 1)),
-                    if (meta.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Mono(meta, size: 10.5, color: failed ? t.err : t.faint),
-                    ],
-                    const SizedBox(width: 8),
-                    _StatusMark(state: b.state),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (isOpen) ...[
-            Divider(height: 1, color: t.borderFaint),
-            Container(
-              color: t.codeBg,
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+            title: Text.rich(
+              TextSpan(
                 children: [
-                  if (hidden > 0 && tail)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Mono('\u2026 $hidden earlier lines', size: 11, color: t.faint),
-                    ),
-                  Text(
-                    shown.join('\n'),
-                    style: monoStyle(context, 12, failed ? t.err.withValues(alpha: 0.9) : t.codeInk),
+                  TextSpan(
+                    text: toolLabel(kind, b.name),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.ink, letterSpacing: -0.1),
                   ),
-                  if (hidden > 0 || all && lines.length > toolPreviewLines)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, Hrn.target)),
-                        onPressed: () => setState(() => all = !all),
-                        child: Text(
-                          all ? 'Show less' : 'Show all ${lines.length} lines',
-                          style: TextStyle(fontSize: 12.5, color: t.muted),
-                        ),
-                      ),
-                    ),
+                  const TextSpan(text: '  '),
+                  TextSpan(text: subject, style: monoStyle(context, 12, t.ink3)),
                 ],
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-          ],
+            trailing: [
+              if (exit) ...[const SizedBox(width: 6), Pill('exit ${b.exitCode}', tone: PillTone.err)],
+              if (b.durationMs != null) ...[const SizedBox(width: 6), Pill(duration(b.durationMs))],
+              const SizedBox(width: 8),
+              _Badge(state: b.state),
+              if (isOpen) ...[const SizedBox(width: 4), CopyButton(text: () => output)],
+            ],
+          ),
+          ClipRect(
+            child: AnimatedSize(
+              duration: _motion,
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: !isOpen
+                  ? const SizedBox(width: double.infinity)
+                  : _Well(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (hidden > 0 && tail)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Mono('\u2026 $hidden earlier lines', size: 11, color: t.faint),
+                            ),
+                          Text(
+                            shown.join('\n'),
+                            style: monoStyle(context, 12, failed ? t.err.withValues(alpha: 0.9) : t.codeInk),
+                          ),
+                          if (hidden > 0 || all && lines.length > toolPreviewLines)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(0, Hrn.target),
+                                ),
+                                onPressed: () => setState(() => all = !all),
+                                child: Text(
+                                  all ? 'Show less' : 'Show all ${lines.length} lines',
+                                  style: TextStyle(fontSize: 12.5, color: t.muted),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _StatusMark extends StatelessWidget {
-  const _StatusMark({required this.state});
+/// One parsed diff row. [number] is the old line for removals, the new line otherwise.
+class DiffRow {
+  const DiffRow(this.kind, this.text, [this.number]);
 
-  final ToolState state;
+  final DiffKind kind;
+  final String text;
+  final int? number;
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final t = HrnTokens.of(context);
-    return switch (state) {
-      ToolState.running => Pulse(
-        builder: (context, v) => SizedBox.square(
-          dimension: 7,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: t.ink.withValues(alpha: 0.3 + 0.6 * v),
-            ),
-          ),
-        ),
-      ),
-      ToolState.ok => Icon(Icons.check_rounded, size: 14, color: t.muted),
-      ToolState.error => Icon(Icons.close_rounded, size: 14, color: t.err),
-    };
+enum DiffKind { hunk, add, del, context }
+
+final _hunkRe = RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
+
+List<DiffRow> parseDiff(String diff) {
+  final out = <DiffRow>[];
+  var oldNo = 0;
+  var newNo = 0;
+  for (final l in diff.split('\n')) {
+    if (l.startsWith('---') || l.startsWith('+++') || l.startsWith('diff ') || l.startsWith('index ')) continue;
+    if (l.startsWith('@@')) {
+      final m = _hunkRe.firstMatch(l);
+      if (m != null) {
+        oldNo = int.parse(m.group(1)!);
+        newNo = int.parse(m.group(2)!);
+      }
+      out.add(DiffRow(DiffKind.hunk, l));
+    } else if (l.startsWith('+')) {
+      out.add(DiffRow(DiffKind.add, l.substring(1), newNo > 0 ? newNo++ : null));
+    } else if (l.startsWith('-')) {
+      out.add(DiffRow(DiffKind.del, l.substring(1), oldNo > 0 ? oldNo++ : null));
+    } else {
+      final body = l.startsWith(' ') ? l.substring(1) : l;
+      out.add(DiffRow(DiffKind.context, body, newNo > 0 ? newNo : null));
+      if (newNo > 0) newNo++;
+      if (oldNo > 0) oldNo++;
+    }
   }
+  while (out.isNotEmpty && out.last.kind == DiffKind.context && out.last.text.trim().isEmpty) {
+    out.removeLast();
+  }
+  return out;
 }
 
 class DiffCard extends StatefulWidget {
@@ -385,61 +575,53 @@ class _DiffCardState extends State<DiffCard> {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     final b = widget.block;
-    final lines = b.diff
-        .split('\n')
-        .where((l) => !l.startsWith('---') && !l.startsWith('+++') && !l.startsWith('diff ') && !l.startsWith('index '))
-        .toList();
-    while (lines.isNotEmpty && lines.last.trim().isEmpty) {
-      lines.removeLast();
-    }
-    final added = b.added ?? lines.where((l) => l.startsWith('+')).length;
-    final removed = b.removed ?? lines.where((l) => l.startsWith('-')).length;
-    final limit = all ? lines.length : 14;
+    final rows = parseDiff(b.diff);
+    final added = b.added ?? rows.where((r) => r.kind == DiffKind.add).length;
+    final removed = b.removed ?? rows.where((r) => r.kind == DiffKind.del).length;
+    final limit = all ? rows.length : 14;
     final slash = b.path.replaceAll('\\', '/').lastIndexOf('/');
     final dir = slash >= 0 ? b.path.substring(0, slash + 1) : '';
     final file = slash >= 0 ? b.path.substring(slash + 1) : b.path;
-    return HairlineCard(
+    var widest = 1;
+    for (final r in rows) {
+      if (r.number != null) widest = '${r.number}'.length > widest ? '${r.number}'.length : widest;
+    }
+    final gutter = 10 + widest * 7.0;
+    return Surface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Hrn.target),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
+          _CardHeader(
+            icon: Icons.difference_outlined,
+            title: Text.rich(
+              TextSpan(
                 children: [
-                  Icon(Icons.difference_outlined, size: 15, color: t.ink3),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: dir, style: monoStyle(context, 12, t.muted)),
-                          TextSpan(text: file, style: monoStyle(context, 12, t.ink2)),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  TextSpan(text: dir, style: monoStyle(context, 12, t.muted)),
+                  TextSpan(
+                    text: file,
+                    style: monoStyle(context, 12, t.ink, weight: FontWeight.w600),
                   ),
-                  Mono('+$added', size: 11, color: t.diffAddInk),
-                  const SizedBox(width: 6),
-                  Mono('-$removed', size: 11, color: t.diffDelInk),
-                  if (b.state != 'applied') ...[const SizedBox(width: 8), Mono(b.state, size: 10.5, color: t.faint)],
                 ],
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
+            trailing: [
+              const SizedBox(width: 8),
+              _DiffStat(added: added, removed: removed),
+              if (b.state != 'applied') ...[const SizedBox(width: 6), Pill(b.state)],
+              const SizedBox(width: 2),
+              CopyButton(text: () => b.diff),
+            ],
           ),
-          Divider(height: 1, color: t.borderFaint),
-          Container(
-            color: t.codeBg,
-            padding: const EdgeInsets.symmetric(vertical: 6),
+          _Well(
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [for (final l in lines.take(limit)) _DiffLine(l)],
+              children: [for (final r in rows.take(limit)) _DiffLine(r, gutter: gutter)],
             ),
           ),
-          if (lines.length > 14)
+          if (rows.length > 14)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Align(
@@ -448,12 +630,45 @@ class _DiffCardState extends State<DiffCard> {
                   style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, Hrn.target)),
                   onPressed: () => setState(() => all = !all),
                   child: Text(
-                    all ? 'Show less' : 'Show all ${lines.length} lines',
+                    all ? 'Show less' : 'Show all ${rows.length} lines',
                     style: TextStyle(fontSize: 12.5, color: t.muted),
                   ),
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// `+5 -3` as one split pill.
+class _DiffStat extends StatelessWidget {
+  const _DiffStat({required this.added, required this.removed});
+
+  final int added;
+  final int removed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    TextStyle s(Color c) =>
+        monoStyle(context, 10.5, c, weight: FontWeight.w600).copyWith(height: 1.3, fontFeatures: Hrn.tabular);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Hrn.rChip + 1),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            color: t.diffAddBg,
+            padding: const EdgeInsets.fromLTRB(7, 2.5, 5, 2.5),
+            child: Text('+$added', style: s(t.diffAddInk)),
+          ),
+          Container(
+            color: t.diffDelBg,
+            padding: const EdgeInsets.fromLTRB(5, 2.5, 7, 2.5),
+            child: Text('-$removed', style: s(t.diffDelInk)),
+          ),
         ],
       ),
     );
@@ -468,64 +683,87 @@ class NoteRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: block.error ? t.diffDelBg : t.fillSubtle,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: block.error ? t.err.withValues(alpha: 0.25) : t.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(Icons.info_outline_rounded, size: 14, color: block.error ? t.err : t.ink3),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(block.message, style: TextStyle(fontSize: 13, height: 1.5, color: t.ink2)),
-          ),
-        ],
+    return Surface(
+      fill: block.error ? Color.alphaBlend(t.diffDelBg, t.card) : null,
+      rim: block.error ? t.err.withValues(alpha: 0.28) : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconChip(Icons.info_outline_rounded, color: block.error ? t.err : t.ink3, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Text(block.message, style: TextStyle(fontSize: 13, height: 1.5, color: t.ink2)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// One diff row: a fixed +/- gutter, then the code soft-wrapped under itself.
+/// One diff row: number and sign gutter, a hairline, then the code soft-wrapped under itself.
 class _DiffLine extends StatelessWidget {
-  const _DiffLine(this.line);
+  const _DiffLine(this.row, {required this.gutter});
 
-  final String line;
+  final DiffRow row;
+  final double gutter;
 
   @override
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
-    final hunk = line.startsWith('@@');
-    final add = !hunk && line.startsWith('+');
-    final del = !hunk && line.startsWith('-');
-    final ink = hunk
-        ? t.muted
-        : add
+    final r = row;
+    if (r.kind == DiffKind.hunk) {
+      return Container(
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        color: t.fillSubtle,
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+        child: Text(r.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: monoStyle(context, 11, t.muted)),
+      );
+    }
+    final add = r.kind == DiffKind.add;
+    final del = r.kind == DiffKind.del;
+    final ink = add
         ? t.diffAddInk
         : del
         ? t.diffDelInk
         : t.codeInk;
-    final style = monoStyle(context, 12, ink);
-    final marker = hunk || line.isEmpty ? '' : line[0];
-    final body = hunk ? line : (line.isEmpty ? '' : line.substring(1));
+    final dim = add
+        ? t.diffAddInk.withValues(alpha: 0.65)
+        : del
+        ? t.diffDelInk.withValues(alpha: 0.65)
+        : t.faint;
+    final num = monoStyle(context, 11, dim).copyWith(fontFeatures: Hrn.tabular, height: 12 * 1.55 / 11);
     return Container(
       color: add
           ? t.diffAddBg
           : del
           ? t.diffDelBg
           : null,
-      padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 14, child: Text(marker, style: style)),
-          Expanded(child: Text(body.isEmpty ? ' ' : body, style: style)),
+          SizedBox(
+            width: gutter,
+            child: Text(r.number == null ? '' : '${r.number}', textAlign: TextAlign.right, style: num),
+          ),
+          SizedBox(
+            width: 16,
+            child: Text(add ? '+' : (del ? '-' : ''), textAlign: TextAlign.center, style: num),
+          ),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: add || del ? ink.withValues(alpha: 0.22) : t.border)),
+              ),
+              padding: const EdgeInsets.fromLTRB(9, 0, 12, 0),
+              child: Text(r.text.isEmpty ? ' ' : r.text, style: monoStyle(context, 12, ink)),
+            ),
+          ),
         ],
       ),
     );

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_state.dart';
 import '../../core/api/models.dart';
 import '../../core/theme/tokens.dart';
+import '../../ui/mark.dart';
 import '../../ui/primitives.dart';
 import 'fleet_controller.dart';
 
@@ -40,7 +41,7 @@ class FleetDrawer extends StatelessWidget {
                     for (final tab in tabs) {
                       rows.add(_TabRow(tab: tab, selected: tab.id == selected, onTap: () => onSelect(tab.id)));
                     }
-                    rows.add(const SizedBox(height: 10));
+                    rows.add(const SizedBox(height: 14));
                   }
                   final loose = _ordered(fleet.looseTabs);
                   if (loose.isNotEmpty) {
@@ -64,10 +65,10 @@ class FleetDrawer extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _HostHeader(app: app, fleet: fleet, onAddHost: onAddHost),
-                      Divider(height: 1, color: t.border),
                       Expanded(
-                        child: ListView(padding: const EdgeInsets.fromLTRB(8, 10, 8, 16), children: rows),
+                        child: ListView(padding: const EdgeInsets.fromLTRB(10, 4, 10, 16), children: rows),
                       ),
+                      _ThemeFooter(app: app),
                     ],
                   );
                 },
@@ -99,67 +100,87 @@ class _HostHeader extends StatelessWidget {
     final h = app.host;
     final live = fleet.streamState.name == 'live';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'hrn',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: t.ink),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        h?.name ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, color: t.ink2),
-                      ),
-                    ),
-                  ],
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+      child: Surface(
+        radius: Hrn.rPanel,
+        fill: t.isDark ? t.elevated : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: t.isDark ? t.fillActive : t.surface,
+                  borderRadius: BorderRadius.circular(Hrn.inner(Hrn.rPanel, 10)),
+                  border: Border.all(color: t.border),
                 ),
-                const SizedBox(height: 3),
-                Row(
+                alignment: Alignment.center,
+                child: HrnMark(size: 20, hole: t.isDark ? const Color(0xFF1A1C22) : t.surface),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox.square(
-                      dimension: 6,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: live ? t.ok : null,
-                          border: live ? null : Border.all(color: t.muted),
+                    Row(
+                      children: [
+                        Text(
+                          'hrn',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: t.ink,
+                            letterSpacing: -0.2,
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Flexible(child: Pill(h?.name ?? 'no host')),
+                      ],
                     ),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Mono(
-                        [
-                          live ? 'connected' : (fleet.streamState.name == 'offline' ? 'reconnecting' : 'connecting'),
-                          if (h != null && h.version.isNotEmpty) 'v${h.version}',
-                          if (h != null) h.role.name,
-                        ].join('  \u00B7  '),
-                        size: 10.5,
-                        color: t.muted,
-                        maxLines: 1,
-                      ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        SizedBox.square(
+                          dimension: 6,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: live ? t.ok : null,
+                              border: live ? null : Border.all(color: t.muted),
+                              boxShadow: live ? [BoxShadow(color: t.ok.withValues(alpha: 0.5), blurRadius: 5)] : null,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Mono(
+                            [
+                              live
+                                  ? 'connected'
+                                  : (fleet.streamState.name == 'offline' ? 'reconnecting' : 'connecting'),
+                              if (h != null && h.version.isNotEmpty) 'v${h.version}',
+                              if (h != null) h.role.name,
+                            ].join('  \u00B7  '),
+                            size: 10.5,
+                            color: t.muted,
+                            maxLines: 1,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              HrnIconButton(
+                icon: const Icon(Icons.unfold_more_rounded),
+                tooltip: 'Hosts',
+                onPressed: () => _hosts(context),
+              ),
+            ],
           ),
-          HrnIconButton(
-            icon: const Icon(Icons.unfold_more_rounded),
-            tooltip: 'Hosts',
-            onPressed: () => _hosts(context),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -275,7 +296,7 @@ class _WorkspaceHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      padding: const EdgeInsets.fromLTRB(10, 12, 8, 6),
       child: Row(
         children: [
           Expanded(
@@ -283,20 +304,22 @@ class _WorkspaceHeader extends StatelessWidget {
               children: [
                 Flexible(
                   child: Text(
-                    name,
+                    name.toUpperCase(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.ink3, letterSpacing: 0.2),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.ink3, letterSpacing: 0.9),
                   ),
                 ),
                 if (branch != null) ...[
                   const SizedBox(width: 8),
                   Flexible(child: Mono(branch!, size: 10.5, color: t.faint, maxLines: 1)),
                 ],
+                const SizedBox(width: 10),
+                Expanded(child: Container(height: 1, color: t.borderFaint)),
               ],
             ),
           ),
-          if (count != null) Mono('$count', size: 10.5, color: t.faint),
+          if (count != null) ...[const SizedBox(width: 8), Pill('$count')],
         ],
       ),
     );
@@ -314,64 +337,181 @@ class _TabRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     final word = statusWord(tab);
-    final needs = tab.needsYou;
+    final state = liveState(tab);
+    final pill = state == LiveState.approval || state == LiveState.working;
     final sub = [tab.driver, if (tab.queued.isNotEmpty) '${tab.queued.length} queued'].join('  \u00B7  ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: selected ? t.fillActive : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Hrn.rControl),
-          side: BorderSide(color: selected ? t.border : Colors.transparent),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Hrn.rControl),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
+    final r = BorderRadius.circular(Hrn.rCard + 2);
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 12,
+              child: Center(child: LiveDot(state: state)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 14,
-                    child: Pulse(
-                      active: tab.status == TabStatus.working && !needs,
-                      builder: (context, v) => StatusDot(tab, pulse: v),
+                  Text(
+                    tab.title.isEmpty ? tab.id : tab.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      color: selected ? t.ink : t.ink2,
+                      letterSpacing: -0.1,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tab.title.isEmpty ? tab.id : tab.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, color: selected ? t.ink : t.ink2, letterSpacing: 0),
-                        ),
-                        const SizedBox(height: 2),
-                        Mono(sub, size: 10.5, color: t.faint, maxLines: 1),
-                      ],
-                    ),
-                  ),
-                  if (word.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      word,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: needs ? FontWeight.w600 : FontWeight.w400,
-                        color: needs ? t.warn : (tab.status == TabStatus.working ? t.ink3 : t.faint),
+                  const SizedBox(height: 2),
+                  Mono(sub, size: 10.5, color: t.faint, maxLines: 1),
+                ],
+              ),
+            ),
+            if (word.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              if (pill)
+                StatusPill(state: state, word: word)
+              else
+                Text(word, style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ],
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Pressable(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: selected ? (t.isDark ? t.elevated : t.card) : Colors.transparent,
+            borderRadius: r,
+            boxShadow: selected ? t.cardShadow : const [],
+          ),
+          foregroundDecoration: selected
+              ? BoxDecoration(
+                  borderRadius: r,
+                  border: Border.all(color: t.isDark ? t.borderStrong : t.border),
+                )
+              : null,
+          child: Stack(
+            children: [
+              Material(
+                type: MaterialType.transparency,
+                shape: RoundedRectangleBorder(borderRadius: r),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    haptic(Haptic.select);
+                    onTap();
+                  },
+                  child: row,
+                ),
+              ),
+              if (selected)
+                Positioned(
+                  left: 0,
+                  top: 16,
+                  bottom: 16,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 3,
+                      decoration: BoxDecoration(
+                        color: t.ink,
+                        borderRadius: const BorderRadius.horizontal(right: Radius.circular(2)),
                       ),
                     ),
-                  ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Theme switch in the drawer footer: Dark / Light / System.
+class _ThemeFooter extends StatelessWidget {
+  const _ThemeFooter({required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    const pad = 3.0;
+    const radius = 12.0;
+    final inner = Hrn.inner(radius, pad);
+    Widget seg(ThemeMode m, String label, IconData icon) {
+      final on = app.themeMode == m;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (on) return;
+              haptic(Haptic.select);
+              app.setThemeMode(m);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              height: Hrn.target - 2 * pad,
+              decoration: BoxDecoration(
+                color: on ? (t.isDark ? t.elevated : t.card) : Colors.transparent,
+                borderRadius: BorderRadius.circular(inner),
+                border: Border.all(color: on ? (t.isDark ? t.borderStrong : t.border) : Colors.transparent),
+                boxShadow: on ? t.cardShadow : const [],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 14, color: on ? t.ink : t.muted),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                      color: on ? t.ink : t.ink3,
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: t.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Container(
+        padding: const EdgeInsets.all(pad),
+        decoration: BoxDecoration(
+          color: t.fillSubtle,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: t.border),
+        ),
+        child: Row(
+          children: [
+            seg(ThemeMode.dark, 'Dark', Icons.dark_mode_outlined),
+            seg(ThemeMode.light, 'Light', Icons.light_mode_outlined),
+            seg(ThemeMode.system, 'System', Icons.contrast_rounded),
+          ],
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import 'core/api/api_client.dart';
 import 'core/auth/host_store.dart';
@@ -17,12 +18,14 @@ class AppState extends ChangeNotifier {
   HrnApi? api;
   FleetController? fleet;
   String? notice;
+  ThemeMode themeMode = ThemeMode.system;
 
   PairedHost? get host => store.active;
   List<PairedHost> get hosts => store.hosts;
 
   Future<void> load() async {
     await store.load();
+    themeMode = ThemeMode.values.asNameMap()[await store.pref('theme')] ?? ThemeMode.system;
     _connect();
     ready = true;
     notifyListeners();
@@ -94,6 +97,13 @@ class AppState extends ChangeNotifier {
     await store.remove(id);
     _connect();
     notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (mode == themeMode) return;
+    themeMode = mode;
+    notifyListeners();
+    await store.setPref('theme', mode.name);
   }
 
   void resume() => fleet?.resume();

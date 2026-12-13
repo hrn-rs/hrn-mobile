@@ -77,13 +77,18 @@ class _HrnAppState extends State<HrnApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: widget.app, builder: (context, _) => _app(context));
+  }
+
+  Widget _app(BuildContext context) {
     return MaterialApp(
       title: 'hrn',
       navigatorKey: _nav,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(HrnTokens.light),
       darkTheme: buildTheme(HrnTokens.dark),
-      themeMode: ThemeMode.system,
+      themeMode: widget.app.themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 220),
       builder: (context, child) {
         final t = HrnTokens.of(context);
         return AnnotatedRegion<SystemUiOverlayStyle>(
