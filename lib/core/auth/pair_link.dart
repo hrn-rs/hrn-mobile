@@ -77,6 +77,14 @@ PairTarget? parsePairLink(String raw) {
   return PairTarget(base, code);
 }
 
+/// A pairing link that arrived from outside the app (another app, a web page).
+/// The legacy deep link with a bearer code is refused: opening it would redeem a code nobody typed.
+PairTarget? parseExternalPairLink(Uri uri) {
+  final t = parsePairLink(uri.toString());
+  if (t == null || t.code != null) return null;
+  return t;
+}
+
 PairTarget? _parseDeepLink(String text) {
   final uri = Uri.tryParse(text);
   if (uri == null || uri.host.toLowerCase() != 'pair') return null;

@@ -34,6 +34,16 @@ void main() {
     expect(parsePairLink('hrn://pair?c=only-code'), isNull);
   });
 
+  test('external deep links never carry a bearer code', () {
+    expect(parseExternalPairLink(Uri.parse('hrn://pair?u=http%3A%2F%2F10.0.2.2%3A50123&c=XYZ')), isNull);
+    expect(parseExternalPairLink(Uri.parse('hrn://pair?u=http%3A%2F%2Fh%3A1&c=XYZ&fp=SHA256%3Aab')), isNull);
+    expect(
+      parseExternalPairLink(Uri.parse('hrn://pair?u=http%3A%2F%2F10.0.2.2%3A50123')),
+      const PairTarget('http://10.0.2.2:50123'),
+    );
+    expect(parseExternalPairLink(Uri.parse('hrn://open?u=http%3A%2F%2Fh')), isNull);
+  });
+
   test('blank code in the fragment counts as no code', () {
     expect(parsePairLink('http://h:1/#pair=')!.code, isNull);
   });

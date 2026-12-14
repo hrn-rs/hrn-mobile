@@ -56,20 +56,37 @@ class _PairScreenState extends State<PairScreen> {
   PairingSession? _session;
   bool _confirmed = false;
 
+  /// A target handed in from a link; nothing is sent until Connect is tapped.
+  PairTarget? _pendingTarget;
+
   @override
   void initState() {
     super.initState();
     final i = widget.initial;
     if (i != null) {
       _link.text = i.base;
-      if (i.isE2ee) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _pairE2ee(i));
-      } else if (i.code != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _pair(i, i.code!));
-      } else {
-        _needsCode = true;
-      }
+      _pendingTarget = i;
     }
+  }
+
+  void _connectPending() {
+    final target = _pendingTarget;
+    if (target == null) return;
+    setState(() => _pendingTarget = null);
+    if (target.isE2ee) {
+      _pairE2ee(target);
+    } else if (target.code != null) {
+      _pair(target, target.code!);
+    } else {
+      setState(() => _needsCode = true);
+    }
+  }
+
+  void _dropPending() {
+    setState(() {
+      _pendingTarget = null;
+      _link.clear();
+    });
   }
 
   @override
@@ -218,7 +235,7 @@ class _PairScreenState extends State<PairScreen> {
                         letterSpacing: -0.5,
                       ),
                     ),
-                    if (_session == null) ...[
+                    if (_session == null && _pendingTarget == null) ...[
                       const SizedBox(height: 10),
                       Text(
                         'In hrn-desk open Settings, Remote, and press Pair a phone. Then scan the code it shows.',
@@ -229,6 +246,14 @@ class _PairScreenState extends State<PairScreen> {
                     if (_session != null) ...[
                       const SizedBox(height: 28),
                       _PairProgress(session: _session!, confirmed: _confirmed, onCancel: _cancelPairing),
+                    ] else if (_pendingTarget != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'A link asked this phone to connect. Check the address before you go on.',
+                        style: TextStyle(fontSize: 14.5, height: 1.55, color: t.ink3),
+                      ),
+                      const SizedBox(height: 28),
+                      PairConfirmCard(target: _pendingTarget!, onConnect: _connectPending, onCancel: _dropPending),
                     ] else
                       ..._form(context, t),
                   ],
@@ -243,6 +268,7 @@ class _PairScreenState extends State<PairScreen> {
 
   String get _title {
     final session = _session;
+    if (session == null && _pendingTarget != null) return 'Connect to this computer?';
     if (session == null) return 'Connect to your computer';
     if (_confirmed) return 'Paired with your computer';
     if (session.step == PairStep.code && session.code != null) return 'Confirm on your computer';
@@ -313,6 +339,95 @@ class _PairScreenState extends State<PairScreen> {
       style: TextStyle(fontSize: 12.5, height: 1.55, color: t.muted),
     ),
   ];
+}
+
+/// The host a link points at, shown before any request goes out.
+class PairConfirmCard extends StatelessWidget {
+  const PairConfirmCard({super.key, required this.target, required this.onConnect, required this.onCancel});
+
+  final PairTarget target;
+  final VoidCallback onConnect;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    final uri = Uri.parse(target.base);
+    final plain = uri.scheme == 'http';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Surface(
+          radius: Hrn.rPanel,
+          fill: t.isDark ? t.elevated : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ADDRESS',
+                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: t.muted, letterSpacing: 1),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  uri.origin,
+                  key: const ValueKey('confirm-origin'),
+                  style: monoStyle(context, 16, t.ink).copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(plain ? Icons.lock_open_rounded : Icons.lock_rounded, size: 15, color: plain ? t.warn : t.ok),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        plain ? 'http:// - not encrypted by the network' : 'https:// - encrypted by the network',
+                        key: const ValueKey('confirm-scheme'),
+                        style: TextStyle(fontSize: 13, height: 1.4, color: t.ink2),
+                      ),
+                    ),
+                  ],
+                ),
+                if (target.isE2ee) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'You will compare a 6-digit code with your computer next.',
+                    style: TextStyle(fontSize: 13, height: 1.45, color: t.ink3),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (plain) ...[
+          const SizedBox(height: 14),
+          _Notice(
+            key: const ValueKey('confirm-http-warning'),
+            text: 'This address uses plain http. Connect only if it is your own computer on a network you trust.',
+            warn: true,
+          ),
+        ],
+        const SizedBox(height: 14),
+        HrnButton(
+          key: const ValueKey('confirm-connect'),
+          label: 'Connect',
+          tone: Tone.primary,
+          expand: true,
+          height: 50,
+          radius: Hrn.rInput,
+          onPressed: onConnect,
+        ),
+        const SizedBox(height: 10),
+        HrnButton(label: 'Cancel', expand: true, height: 50, radius: Hrn.rInput, onPressed: onCancel),
+        const SizedBox(height: 28),
+        Text(
+          'Nothing is sent to this address until you press Connect.',
+          style: TextStyle(fontSize: 12.5, height: 1.55, color: t.muted),
+        ),
+      ],
+    );
+  }
 }
 
 /// Pairing in progress: connecting, then the 6-digit code to compare on the computer (spec 3.4, 11).
@@ -463,22 +578,32 @@ class _Label extends StatelessWidget {
 }
 
 class _Notice extends StatelessWidget {
-  const _Notice({required this.text, this.error = false});
+  const _Notice({super.key, required this.text, this.error = false, this.warn = false});
 
   final String text;
   final bool error;
+  final bool warn;
 
   @override
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
+    final tone = error
+        ? t.err
+        : warn
+        ? t.warn
+        : null;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: error ? t.diffDelBg : t.fillSubtle,
+        color: error
+            ? t.diffDelBg
+            : warn
+            ? t.warn.withValues(alpha: 0.08)
+            : t.fillSubtle,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: error ? t.err.withValues(alpha: 0.25) : t.border),
+        border: Border.all(color: tone?.withValues(alpha: 0.25) ?? t.border),
       ),
-      child: Text(text, style: TextStyle(fontSize: 13, height: 1.5, color: error ? t.err : t.ink2)),
+      child: Text(text, style: TextStyle(fontSize: 13, height: 1.5, color: tone ?? t.ink2)),
     );
   }
 }
