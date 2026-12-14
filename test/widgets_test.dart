@@ -9,6 +9,7 @@ import 'package:hrn_mobile/core/theme/hrn_theme.dart';
 import 'package:hrn_mobile/core/theme/tokens.dart';
 import 'package:hrn_mobile/features/controls/controls.dart';
 import 'package:hrn_mobile/features/transcript/blocks.dart';
+import 'package:hrn_mobile/features/update/update_controller.dart';
 import 'package:hrn_mobile/main.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -82,11 +83,11 @@ class FakeDaemon {
   };
 }
 
-Future<(AppState, FakeDaemon)> pairedApp(WidgetTester tester) async {
+Future<(AppState, FakeDaemon)> pairedApp(WidgetTester tester, {UpdateController? updates}) async {
   final fake = FakeDaemon();
   final mem = MemorySecretStore();
   await HostStore(mem).upsert(PairedHost(base: 'http://10.0.2.2:1', token: 't', name: 'demo-pc', role: Role.control));
-  final app = AppState(HostStore(mem), clientFactory: fake.client);
+  final app = AppState(HostStore(mem), clientFactory: fake.client, updates: updates);
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:app_links/app_links.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,12 +11,24 @@ import 'core/auth/host_store.dart';
 import 'core/auth/pair_link.dart';
 import 'core/theme/hrn_theme.dart';
 import 'core/theme/tokens.dart';
+import 'core/update/platform.dart';
+import 'core/update/update.dart';
 import 'features/pair/pair_screen.dart';
 import 'features/transcript/transcript_screen.dart';
+import 'features/update/update_controller.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(HrnApp(app: AppState(HostStore(SecureSecretStore()))));
+  final version = (await PackageInfo.fromPlatform()).version;
+  final net = UpdateHttp(http.Client(), userAgent: 'hrn-mobile/$version');
+  final updates = UpdateController(
+    current: version,
+    prefs: SharedUpdatePrefs(),
+    checker: UpdateChecker(net),
+    downloader: ApkDownloader(net),
+    platform: DeviceUpdatePlatform(),
+  );
+  runApp(HrnApp(app: AppState(HostStore(SecureSecretStore()), updates: updates)));
 }
 
 class HrnApp extends StatefulWidget {

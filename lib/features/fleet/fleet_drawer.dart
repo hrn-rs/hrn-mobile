@@ -5,6 +5,8 @@ import '../../core/api/models.dart';
 import '../../core/theme/tokens.dart';
 import '../../ui/mark.dart';
 import '../../ui/primitives.dart';
+import '../settings/settings_screen.dart';
+import '../update/update_views.dart';
 import 'fleet_controller.dart';
 
 class FleetDrawer extends StatelessWidget {
@@ -68,6 +70,7 @@ class FleetDrawer extends StatelessWidget {
                       Expanded(
                         child: ListView(padding: const EdgeInsets.fromLTRB(10, 4, 10, 16), children: rows),
                       ),
+                      UpdateBanner(updates: app.updates, padding: const EdgeInsets.fromLTRB(10, 0, 10, 10)),
                       _ThemeFooter(app: app),
                     ],
                   );
@@ -176,6 +179,13 @@ class _HostHeader extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              HrnIconButton(
+                key: const ValueKey('open-settings'),
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: 'Settings',
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(updates: app.updates))),
               ),
               HrnIconButton(
                 icon: const Icon(Icons.unfold_more_rounded),
