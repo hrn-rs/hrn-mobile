@@ -25,7 +25,8 @@ const maxApkBytes = 160 << 20;
 const defaultCheckInterval = Duration(hours: 24);
 const minCheckInterval = Duration(hours: 12);
 
-final _tagRe = RegExp(r'^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([0-9A-Za-z.-]{1,32}))?$');
+const _ident = r'[0-9A-Za-z-]{1,16}(?:\.[0-9A-Za-z-]{1,16}){0,3}';
+final _tagRe = RegExp('^v?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:-($_ident))?(?:\\+$_ident)?\$');
 
 class UpdateError implements Exception {
   const UpdateError(this.code, [this.detail = '']);
@@ -39,12 +40,17 @@ class UpdateError implements Exception {
 
 /// Major, minor, patch and pre-release of `X.Y.Z[-pre][+build]`, or null.
 (int, int, int, String)? parseVersion(String raw) {
-  var s = raw.trim();
-  final plus = s.indexOf('+');
-  if (plus >= 0) s = s.substring(0, plus);
-  final m = _tagRe.firstMatch(s);
+  final m = _tagRe.firstMatch(raw.trim());
   if (m == null) return null;
   return (int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), m[4] ?? '');
+}
+
+/// A release tag as `X.Y.Z[-pre]`, rebuilt from its parts; null for build metadata or anything else.
+String? releaseVersion(String raw) {
+  if (raw.contains('+')) return null;
+  final v = parseVersion(raw);
+  if (v == null) return null;
+  return '${v.$1}.${v.$2}.${v.$3}${v.$4.isEmpty ? '' : '-${v.$4}'}';
 }
 
 /// Same order as hrn's `is_newer_version`, except an unparseable side is never newer.
@@ -179,7 +185,7 @@ class UpdateCache {
     c.checkedAt = at is int ? at : null;
     c.etag = _str(await p.get(kEtag));
     final latest = _str(await p.get(kLatest));
-    c.latestVersion = latest != null && parseVersion(latest) != null ? latest : null;
+    c.latestVersion = latest == null ? null : releaseVersion(latest);
     c.releaseUrl = c.latestVersion == null ? null : releasePageUrl(c.latestVersion!).toString();
     c.dismissedVersion = _str(await p.get(kDismissed));
     c.autoCheck = await p.get(kAuto) != false;
@@ -266,8 +272,8 @@ class UpdateChecker {
   }
 
   void _setLatest(UpdateCache c, String tag) {
-    if (parseVersion(tag) == null || tag.contains('+')) throw const UpdateError('bad_release');
-    final v = tag.startsWith('v') ? tag.substring(1) : tag;
+    final v = releaseVersion(tag);
+    if (v == null) throw const UpdateError('bad_release');
     c.latestVersion = v;
     c.releaseUrl = releasePageUrl(v).toString();
   }
@@ -290,8 +296,9 @@ class ApkDownloader {
   final UpdateHttp http;
   final int cap;
 
-  Future<File> download(String version, Directory dir, {void Function(int got, int? total)? progress}) async {
-    if (parseVersion(version) == null) throw const UpdateError('bad_release');
+  Future<File> download(String raw, Directory dir, {void Function(int got, int? total)? progress}) async {
+    final version = releaseVersion(raw);
+    if (version == null) throw const UpdateError('bad_release');
     final sumsResp = await http.send('GET', assetUrl(version, sumsAsset));
     if (sumsResp.statusCode != 200) {
       unawaited(sumsResp.stream.drain<void>().catchError((_) {}));

@@ -84,6 +84,17 @@ void main() {
       expect(isNewer('0.3.1-rc.1', '0.3.1-rc.2'), isTrue);
     });
 
+    test('build metadata may not carry path characters', () {
+      for (final bad in ['1.2.3+/../../escaped', '1.2.3+a/b', '1.2.3+..', '1.2.3-rc/1', '1.2.3-..', '1.2.3+']) {
+        expect(parseVersion(bad), isNull, reason: bad);
+        expect(releaseVersion(bad), isNull, reason: bad);
+      }
+      expect(parseVersion('0.3.1+7'), (0, 3, 1, ''));
+      expect(releaseVersion('0.3.1+7'), isNull);
+      expect(releaseVersion('v0.3.1-rc.1'), '0.3.1-rc.1');
+      expect(releaseVersion('v00.3.1'), '0.3.1');
+    });
+
     test('garbage is never newer', () {
       expect(isNewer('0.3.0', 'latest'), isFalse);
       expect(isNewer('0.3.0', '../../x'), isFalse);
@@ -347,6 +358,30 @@ void main() {
       final n = release('${hex(big)}  hrn-mobile.apk\n', body: big);
       await expectLater(ApkDownloader(n.net, cap: 1024).download('0.3.1', dir), throwsA(isA<UpdateError>()));
       expect(dir.listSync(), isEmpty);
+    });
+
+    test('a version with path characters never reaches the file name or the network', () async {
+      final root = await Directory.systemTemp.createTemp('hrn-update-escape');
+      addTearDown(() => root.delete(recursive: true));
+      final updates = Directory('${root.path}/updates');
+      for (final v in ['1.2.3+/../../escaped', '0.3.1+x/../../../escaped', '../0.3.1']) {
+        final n = release('${hex(apk)}  hrn-mobile.apk\n');
+        await expectLater(
+          ApkDownloader(n.net).download(v, updates),
+          throwsA(isA<UpdateError>().having((e) => e.code, 'code', 'bad_release')),
+          reason: v,
+        );
+        expect(n.seen, isEmpty);
+      }
+      expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+    });
+
+    test('a tampered cached version is dropped on load', () async {
+      final p = MemoryUpdatePrefs();
+      await p.set(UpdateCache.kLatest, '1.2.3+/../../escaped');
+      expect((await UpdateCache.load(p)).latestVersion, isNull);
+      await p.set(UpdateCache.kLatest, 'v0.3.1');
+      expect((await UpdateCache.load(p)).latestVersion, '0.3.1');
     });
 
     test('stale files in the update dir are removed first', () async {

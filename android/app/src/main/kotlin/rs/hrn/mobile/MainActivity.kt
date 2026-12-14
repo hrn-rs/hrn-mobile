@@ -1,7 +1,9 @@
 package rs.hrn.mobile
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -14,6 +16,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.MessageDigest
+
+private const val APK_MIME = "application/vnd.android.package-archive"
 
 class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,8 +69,10 @@ class MainActivity : FlutterActivity() {
         }
         val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .setDataAndType(uri, APK_MIME)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Only a system app may receive the read grant; a third-party APK handler could fake the install.
+        intent.component = systemInstaller(intent) ?: return "failed"
         return try {
             startActivity(intent)
             "started"
@@ -75,6 +81,23 @@ class MainActivity : FlutterActivity() {
         } catch (_: SecurityException) {
             "failed"
         }
+    }
+
+    private fun systemInstaller(intent: Intent): ComponentName? {
+        val matches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_SYSTEM_ONLY.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY)
+        }
+        val info = matches
+            .map { it.activityInfo }
+            .firstOrNull { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+            ?: return null
+        return ComponentName(info.packageName, info.name)
     }
 
     @Suppress("DEPRECATION")
