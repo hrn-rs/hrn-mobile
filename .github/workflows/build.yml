@@ -68,6 +68,14 @@ jobs:
           cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" native/hrn_e2ee_ffi/build-android.sh
 
+      - name: Native core for the host (vector tests)
+        run: |
+          cargo build --locked --release --features kat --manifest-path native/hrn_e2ee_ffi/Cargo.toml
+          rev=$(sed -n 's/^hrn-edge-e2ee = .*rev = "\([0-9a-f]*\)".*/\1/p' native/hrn_e2ee_ffi/Cargo.toml)
+          test -n "$rev"
+          curl -fsSL "https://raw.githubusercontent.com/hrn-rs/hrn/$rev/crates/edge/e2ee/tests/vectors/pq-e2ee-v1.json" \
+            | cmp - test/vectors/pq-e2ee-v1.json
+
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

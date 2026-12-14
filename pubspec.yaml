@@ -39,6 +39,8 @@ dependencies:
   mobile_scanner: ^7.5.1
   app_links: ^7.2.2
   markdown: ^7.4.0
+  ffi: ^2.2.0
+  crypto: ^3.0.8
 dev_dependencies:
   flutter_test:
     sdk: flutter
