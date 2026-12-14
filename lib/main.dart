@@ -56,7 +56,7 @@ class _HrnAppState extends State<HrnApp> with WidgetsBindingObserver {
   }
 
   Future<void> _onLink(Uri uri) async {
-    final target = parsePairLink(uri.toString());
+    final target = parseExternalPairLink(uri);
     if (target == null) return;
     await _loaded;
     if (!mounted) return;
