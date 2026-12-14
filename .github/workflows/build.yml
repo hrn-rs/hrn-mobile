@@ -145,8 +145,14 @@ jobs:
 
       - name: Runner exports the native core
         run: |
-          nm -gU build/ios/iphoneos/Runner.app/Runner | grep -E ' _hc_(abi_version|client_start|client_finish|sas|seal|open|free)$' | tee /tmp/hc.txt
-          test "$(wc -l < /tmp/hc.txt)" -eq 7
+          bin=build/ios/iphoneos/Runner.app/Runner
+          xcrun dyld_info -exports "$bin" | grep -E '_hc_(abi_version|client_start|client_finish|sas|seal|open|free)$' | tee /tmp/hc.txt || true
+          if [ "$(wc -l < /tmp/hc.txt)" -ne 7 ]; then
+            ls -la build/ios/iphoneos/Runner.app
+            (cd ios && xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -showBuildSettings 2>/dev/null | grep -E ' (OTHER_LDFLAGS|STRIP_STYLE|HRN_E2EE_SLICE|DEAD_CODE_STRIPPING|EXPORTED_SYMBOLS_FILE) =') || true
+            nm -m "$bin" | grep -i hc_ | head || true
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
