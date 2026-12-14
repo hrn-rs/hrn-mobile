@@ -41,6 +41,7 @@ class FleetController extends ChangeNotifier {
 
   Future<void> start() async {
     await refresh();
+    if (_disposed) return;
     _stream ??= ResumableStream(
       api: api,
       path: '/api/mux/events',

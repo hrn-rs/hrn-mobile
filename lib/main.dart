@@ -107,11 +107,12 @@ class _HrnAppState extends State<HrnApp> with WidgetsBindingObserver {
         builder: (context, _) {
           final app = widget.app;
           if (!app.ready) return const _Splash();
-          if (app.host == null) {
+          if (app.host == null || app.verifyingPairing) {
             final initial = _pending;
             return PairScreen(key: ValueKey(initial), app: app, initial: initial);
           }
           _pending = null;
+          if (app.removed) return RemovedScreen(key: ValueKey('removed-${app.host!.id}'), app: app);
           return HomeScreen(key: ValueKey(app.host!.id), app: app, onAddHost: _addHost);
         },
       ),

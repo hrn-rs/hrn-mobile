@@ -1,14 +1,30 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../app_state.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/pair_link.dart';
+import '../../core/e2ee/session.dart';
+import '../../core/transport/pairing.dart';
 import '../../core/theme/tokens.dart';
 import '../../ui/mark.dart';
 import '../../ui/primitives.dart';
 
 String pairErrorText(Object e) {
+  if (e is PairFailed) {
+    return switch (e.step) {
+      PairStep.expired => 'This code expired or was used. Show a new one.',
+      PairStep.denied => switch (e.reason) {
+        'timeout' => 'Nobody confirmed on the computer in time. Show a new code and try again.',
+        'contested' => 'Two devices tried this code. Make a new one on your computer.',
+        _ => 'The computer did not allow this phone.',
+      },
+      _ when e.reason == 'paired_handshake' => 'Paired, but the first connection failed. Try again.',
+      _ => 'Pairing did not finish. Show a new code and try again.',
+    };
+  }
   if (e is ApiError) {
     return switch (e.kind) {
       'unauthorized' => 'That pairing code is wrong or has expired. Make a new one in hrn-desk.',
@@ -37,6 +53,8 @@ class _PairScreenState extends State<PairScreen> {
   String? _error;
   bool _busy = false;
   bool _needsCode = false;
+  PairingSession? _session;
+  bool _confirmed = false;
 
   @override
   void initState() {
@@ -44,7 +62,9 @@ class _PairScreenState extends State<PairScreen> {
     final i = widget.initial;
     if (i != null) {
       _link.text = i.base;
-      if (i.code != null) {
+      if (i.isE2ee) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _pairE2ee(i));
+      } else if (i.code != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _pair(i, i.code!));
       } else {
         _needsCode = true;
@@ -54,9 +74,43 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   void dispose() {
+    _session?.dispose();
     _link.dispose();
     _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _pairE2ee(PairTarget target) async {
+    final session = widget.app.beginPairing(target);
+    setState(() {
+      _session = session;
+      _busy = true;
+      _error = null;
+      _confirmed = false;
+    });
+    session.addListener(() {
+      if (mounted) setState(() {});
+    });
+    try {
+      final grant = await session.run();
+      if (mounted) setState(() => _confirmed = true);
+      await widget.app.completePairing(target, grant);
+      if (mounted && widget.canClose) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) setState(() => _error = pairErrorText(e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _session = null;
+        });
+      }
+      session.dispose();
+    }
+  }
+
+  void _cancelPairing() {
+    unawaited(_session?.cancel());
   }
 
   Future<void> _pair(PairTarget target, String code) async {
@@ -80,6 +134,10 @@ class _PairScreenState extends State<PairScreen> {
       setState(() => _error = 'Paste the pairing link from hrn-desk, or type the host address.');
       return;
     }
+    if (target.isE2ee) {
+      _pairE2ee(target);
+      return;
+    }
     final code = target.code ?? _code.text.trim();
     if (code.isEmpty) {
       setState(() {
@@ -99,8 +157,10 @@ class _PairScreenState extends State<PairScreen> {
       setState(() => _error = 'That QR is not an hrn pairing code.');
       return;
     }
-    _link.text = target.code == null ? target.base : raw;
-    if (target.code != null) {
+    _link.text = target.code == null && !target.isE2ee ? target.base : raw;
+    if (target.isE2ee) {
+      _pairE2ee(target);
+    } else if (target.code != null) {
       _pair(target, target.code!);
     } else {
       setState(() => _needsCode = true);
@@ -149,7 +209,7 @@ class _PairScreenState extends State<PairScreen> {
                     const Align(alignment: Alignment.centerLeft, child: MarkTile(size: 60)),
                     const SizedBox(height: 26),
                     Text(
-                      'Connect to your computer',
+                      _title,
                       style: TextStyle(
                         fontSize: 24,
                         height: 1.2,
@@ -158,83 +218,231 @@ class _PairScreenState extends State<PairScreen> {
                         letterSpacing: -0.5,
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'In hrn-desk open Settings, Remote, and press Pair a phone. Then scan the code it shows.',
-                      style: TextStyle(fontSize: 14.5, height: 1.55, color: t.ink3),
-                    ),
-                    if (notice != null) ...[const SizedBox(height: 16), _Notice(text: notice)],
-                    const SizedBox(height: 28),
-                    HrnButton(
-                      label: 'Scan pairing QR',
-                      tone: Tone.primary,
-                      expand: true,
-                      height: 50,
-                      radius: Hrn.rInput,
-                      icon: const Icon(Icons.qr_code_scanner_rounded),
-                      onPressed: _busy ? null : _scan,
-                    ),
-                    const SizedBox(height: 26),
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: t.border)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'OR PASTE IT',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: t.muted,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: t.border)),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    _Label('Pairing link or host address'),
-                    TextField(
-                      controller: _link,
-                      enabled: !_busy,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      style: monoStyle(context, 13.5, t.ink),
-                      decoration: const InputDecoration(hintText: 'http://100.64.0.2:8787/#pair=...'),
-                      onSubmitted: (_) => _submit(),
-                    ),
-                    if (_needsCode) ...[
-                      const SizedBox(height: 14),
-                      _Label('Pairing code'),
-                      TextField(
-                        controller: _code,
-                        enabled: !_busy,
-                        autocorrect: false,
-                        style: monoStyle(context, 13.5, t.ink),
-                        decoration: const InputDecoration(hintText: 'code from hrn-desk'),
-                        onSubmitted: (_) => _submit(),
+                    if (_session == null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'In hrn-desk open Settings, Remote, and press Pair a phone. Then scan the code it shows.',
+                        style: TextStyle(fontSize: 14.5, height: 1.55, color: t.ink3),
                       ),
                     ],
-                    if (_error != null) ...[const SizedBox(height: 14), _Notice(text: _error!, error: true)],
-                    const SizedBox(height: 14),
-                    HrnButton(
-                      label: 'Connect',
-                      expand: true,
-                      height: 50,
-                      radius: Hrn.rInput,
-                      busy: _busy,
-                      onPressed: _busy ? null : _submit,
-                    ),
-                    const SizedBox(height: 28),
-                    Text(
-                      'The code works once and expires in a few minutes. This phone gets its own key, which you can revoke from hrn-desk.',
-                      style: TextStyle(fontSize: 12.5, height: 1.55, color: t.muted),
-                    ),
+                    if (notice != null) ...[const SizedBox(height: 16), _Notice(text: notice)],
+                    if (_session != null) ...[
+                      const SizedBox(height: 28),
+                      _PairProgress(session: _session!, confirmed: _confirmed, onCancel: _cancelPairing),
+                    ] else
+                      ..._form(context, t),
                   ],
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String get _title {
+    final session = _session;
+    if (session == null) return 'Connect to your computer';
+    if (_confirmed) return 'Paired with your computer';
+    if (session.step == PairStep.code && session.code != null) return 'Confirm on your computer';
+    return 'Connect to your computer';
+  }
+
+  List<Widget> _form(BuildContext context, HrnTokens t) => [
+    const SizedBox(height: 28),
+    HrnButton(
+      label: 'Scan pairing QR',
+      tone: Tone.primary,
+      expand: true,
+      height: 50,
+      radius: Hrn.rInput,
+      icon: const Icon(Icons.qr_code_scanner_rounded),
+      onPressed: _busy ? null : _scan,
+    ),
+    const SizedBox(height: 26),
+    Row(
+      children: [
+        Expanded(child: Divider(color: t.border)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            'OR PASTE IT',
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: t.muted, letterSpacing: 1),
+          ),
+        ),
+        Expanded(child: Divider(color: t.border)),
+      ],
+    ),
+    const SizedBox(height: 18),
+    _Label('Pairing link or host address'),
+    TextField(
+      controller: _link,
+      enabled: !_busy,
+      keyboardType: TextInputType.url,
+      autocorrect: false,
+      style: monoStyle(context, 13.5, t.ink),
+      decoration: const InputDecoration(hintText: 'http://192.168.1.20:48787/#...'),
+      onSubmitted: (_) => _submit(),
+    ),
+    if (_needsCode) ...[
+      const SizedBox(height: 14),
+      _Label('Pairing code'),
+      TextField(
+        controller: _code,
+        enabled: !_busy,
+        autocorrect: false,
+        style: monoStyle(context, 13.5, t.ink),
+        decoration: const InputDecoration(hintText: 'code from hrn-desk'),
+        onSubmitted: (_) => _submit(),
+      ),
+    ],
+    if (_error != null) ...[const SizedBox(height: 14), _Notice(text: _error!, error: true)],
+    const SizedBox(height: 14),
+    HrnButton(
+      label: 'Connect',
+      expand: true,
+      height: 50,
+      radius: Hrn.rInput,
+      busy: _busy,
+      onPressed: _busy ? null : _submit,
+    ),
+    const SizedBox(height: 28),
+    Text(
+      'The code works once and expires in a few minutes. This phone gets its own key, which you can revoke from hrn-desk.',
+      style: TextStyle(fontSize: 12.5, height: 1.55, color: t.muted),
+    ),
+  ];
+}
+
+/// Pairing in progress: connecting, then the 6-digit code to compare on the computer (spec 3.4, 11).
+class _PairProgress extends StatelessWidget {
+  const _PairProgress({required this.session, required this.confirmed, required this.onCancel});
+
+  final PairingSession session;
+  final bool confirmed;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    final code = session.code;
+    final showCode = code != null && session.step == PairStep.code || confirmed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Surface(
+          radius: Hrn.rPanel,
+          fill: t.isDark ? t.elevated : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+            child: showCode && code != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        confirmed ? 'PAIRED' : 'CODE',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: t.muted, letterSpacing: 1),
+                      ),
+                      const SizedBox(height: 10),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          formatSas(code),
+                          key: const ValueKey('sas-code'),
+                          style: monoStyle(context, 44, t.ink).copyWith(
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (confirmed) ...[
+                        Text(
+                          'Allowed on your computer. Connecting...',
+                          style: TextStyle(fontSize: 15, height: 1.45, fontWeight: FontWeight.w600, color: t.ink),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      Text(
+                        confirmed
+                            ? 'This phone now has its own key for this computer.'
+                            : 'Check that hrn-desk shows the same six digits, then press Allow there.',
+                        style: TextStyle(fontSize: 13.5, height: 1.5, color: t.ink3),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: t.ink3)),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text('Connecting to your computer...', style: TextStyle(fontSize: 14.5, color: t.ink2)),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (!confirmed) HrnButton(label: 'Cancel', expand: true, height: 50, radius: Hrn.rInput, onPressed: onCancel),
+        const SizedBox(height: 28),
+        Text(
+          'End-to-end encrypted. The relay can not read it.',
+          style: TextStyle(fontSize: 12.5, height: 1.55, color: t.muted),
+        ),
+      ],
+    );
+  }
+}
+
+/// The active host removed this phone (spec 3.7).
+class RemovedScreen extends StatelessWidget {
+  const RemovedScreen({super.key, required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HrnTokens.of(context);
+    final name = app.host?.name ?? 'This computer';
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Spacer(flex: 2),
+              const Align(alignment: Alignment.centerLeft, child: MarkTile(size: 60)),
+              const SizedBox(height: 26),
+              Text(
+                'This computer removed this phone',
+                style: TextStyle(
+                  fontSize: 24,
+                  height: 1.2,
+                  fontWeight: FontWeight.w700,
+                  color: t.ink,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '$name no longer accepts this phone. Pair again to get a new key.',
+                style: TextStyle(fontSize: 14.5, height: 1.55, color: t.ink3),
+              ),
+              const SizedBox(height: 28),
+              HrnButton(
+                label: 'Pair again',
+                tone: Tone.primary,
+                expand: true,
+                height: 50,
+                radius: Hrn.rInput,
+                onPressed: app.pairAgain,
+              ),
+              const Spacer(flex: 3),
+            ],
           ),
         ),
       ),
