@@ -1,0 +1,38 @@
+[package]
+name = "hrn_e2ee_ffi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+publish = false
+description = "C ABI over hrn-edge-e2ee (pq-e2ee-v1) for the Flutter app"
+
+[lib]
+name = "hrn_e2ee"
+crate-type = ["cdylib", "staticlib"]
+
+[features]
+# Exposes hc_client_start_seeded for test vectors. Never enabled in app builds.
+kat = []
+
+[dependencies]
+hrn-edge-e2ee = { git = "https://github.com/hrn-rs/hrn", rev = "f6cd7935b3ebff9ed79d8f4ba6e22bf51eb4ae6e" }
+getrandom = "0.3.4"
+zeroize = "1.9.2"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "allow"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
