@@ -12,8 +12,32 @@ permissions:
 
 env:
   FLUTTER_VERSION: "3.50.3"
+  # Android release libs only: immediate-abort needs build-std (see native/hrn_e2ee_ffi/build-android.sh).
+  E2EE_NIGHTLY: nightly-2026-12-13
+  CARGO_NDK_VERSION: "4.1.2"
 
 jobs:
+  native:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native/hrn_e2ee_ffi
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/hrn_e2ee_ffi
+
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --all-features
+      - run: cargo test --locked
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -29,6 +53,20 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.E2EE_NIGHTLY }}
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/hrn_e2ee_ffi
+
+      - name: Native core for Android
+        run: |
+          cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" native/hrn_e2ee_ffi/build-android.sh
 
       - run: flutter pub get
       - run: flutter analyze
@@ -60,6 +98,13 @@ jobs:
           flutter build apk --release $BUILD_ARGS
           cp build/app/outputs/flutter-apk/app-release.apk hrn-mobile.apk
 
+      - name: APK carries the native core
+        run: |
+          unzip -l hrn-mobile.apk | grep 'libhrn_e2ee.so'
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l hrn-mobile.apk "lib/$abi/libhrn_e2ee.so" > /dev/null
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: hrn-mobile-apk
@@ -76,6 +121,17 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/hrn_e2ee_ffi
+
+      - name: Native core xcframework
+        run: native/hrn_e2ee_ffi/build-ios.sh
+
       - run: flutter pub get
 
       - name: Build unsigned IPA
@@ -86,6 +142,11 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry hrn-mobile-unsigned.ipa Payload
+
+      - name: Runner exports the native core
+        run: |
+          nm -gU build/ios/iphoneos/Runner.app/Runner | grep -E ' _hc_(abi_version|client_start|client_finish|sas|seal|open|free)$' | tee /tmp/hc.txt
+          test "$(wc -l < /tmp/hc.txt)" -eq 7
 
       - uses: actions/upload-artifact@v4
         with:

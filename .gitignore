@@ -51,3 +51,7 @@ app.*.map.json
 *.keystore
 *.jks
 key.properties
+
+# Native core outputs, built in CI by native/hrn_e2ee_ffi/build-*.sh
+/android/app/src/main/jniLibs/
+/ios/HrnE2ee/HrnE2ee.xcframework/
