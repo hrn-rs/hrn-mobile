@@ -49,7 +49,7 @@ class UpdateBanner extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'hrn ${u.latest} is available',
+                          'hrn-mobile ${u.latest} is available',
                           style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: t.ink),
                         ),
                       ),

@@ -500,7 +500,7 @@ void main() {
         final n = Net()..routes[api] = (_) => http.Response(jsonEncode({'tag_name': 'v0.3.1'}), 200);
         final u = await tester.runAsync(() => ready(n));
         await tester.pumpWidget(wrap(UpdateBanner(updates: u), tokens));
-        expect(find.text('hrn 0.3.1 is available'), findsOneWidget);
+        expect(find.text('hrn-mobile 0.3.1 is available'), findsOneWidget);
         expect(find.text('Update'), findsOneWidget);
         await tester.tap(find.text('Hide for this version'));
         await tester.pump();
