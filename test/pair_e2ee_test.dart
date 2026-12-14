@@ -4,6 +4,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrn_mobile/app_state.dart';
+import 'package:hrn_mobile/core/theme/hrn_theme.dart';
+import 'package:hrn_mobile/core/theme/tokens.dart';
+import 'package:hrn_mobile/core/transport/pairing.dart';
+import 'package:hrn_mobile/features/pair/pair_screen.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:hrn_mobile/core/api/models.dart';
 import 'package:hrn_mobile/core/auth/host_store.dart';
 import 'package:hrn_mobile/core/auth/pair_link.dart';
@@ -192,6 +198,95 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.textContaining('Pairing did not finish'), findsOneWidget);
+    });
+
+    Widget screen(AppState app, PairTarget initial) => MaterialApp(
+      theme: buildTheme(HrnTokens.light),
+      home: PairScreen(app: app, initial: initial),
+    );
+
+    testWidgets('a link opens a confirmation, and nothing connects before Connect', (tester) async {
+      final net = FakeNet();
+      net.onOpen = (p) => pairingHost(p, outcome: 'hold');
+      final app = AppState(HostStore(MemorySecretStore()), opener: net.open, handshake: FakeHs.start);
+      final lanLink = (vectors['V7'] as List).firstWhere((c) => c['name'] == 'direct_lan')['url'] as String;
+      await tester.pumpWidget(screen(app, parsePairLink(lanLink)!));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(net.pipes, isEmpty);
+      expect(find.text('Connect to this computer?'), findsOneWidget);
+      expect(
+        tester.widget<SelectableText>(find.byKey(const ValueKey('confirm-origin'))).data,
+        'http://192.168.100.200:48787',
+      );
+      expect(find.byKey(const ValueKey('confirm-http-warning')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('confirm-connect')));
+      for (var i = 0; i < 30 && find.byKey(const ValueKey('sas-code')).evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(net.pipes, hasLength(1));
+      expect(find.byKey(const ValueKey('sas-code')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 50));
+    });
+
+    testWidgets('an https link shows its origin without the http warning; Cancel drops it', (tester) async {
+      final net = FakeNet();
+      final app = AppState(HostStore(MemorySecretStore()), opener: net.open, handshake: FakeHs.start);
+      await tester.pumpWidget(screen(app, parsePairLink(link)!));
+      await tester.pump();
+      expect(
+        tester.widget<SelectableText>(find.byKey(const ValueKey('confirm-origin'))).data,
+        'https://relay.example.net',
+      );
+      expect(find.byKey(const ValueKey('confirm-http-warning')), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('confirm-origin')), findsNothing);
+      expect(find.text('Scan pairing QR'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
+      expect(net.pipes, isEmpty);
+    });
+
+    testWidgets('a legacy target with a code sends no request until Connect', (tester) async {
+      var requests = 0;
+      final app = AppState(
+        HostStore(MemorySecretStore()),
+        clientFactory: () => MockClient((req) async {
+          requests++;
+          return http.Response('{}', 401);
+        }),
+      );
+      await tester.pumpWidget(screen(app, const PairTarget('http://10.0.2.2:50123', 'XYZ')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(requests, 0);
+      await tester.tap(find.byKey(const ValueKey('confirm-connect')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      expect(requests, 1);
+    });
+
+    test('a second PAIR_NONCE fails the pairing and sends one reveal', () async {
+      final net = FakeNet();
+      net.onOpen = (p) => p.toHost.stream.listen((m) {
+        if (m is! Uint8List) return;
+        if (isHandshake(m) && m[0] == 1) {
+          p.hostFrame(fakeSh);
+        } else if (!isHandshake(m) && PlainCodec.parse(m).kind == Kind.hello) {
+          final nH = base64Url.encode(List.filled(16, 9)).replaceAll('=', '');
+          p.hostJson(Kind.pairNonce, 0, {'n_h': nH});
+          p.hostJson(Kind.pairNonce, 0, {'n_h': nH});
+        }
+      });
+      final app = AppState(HostStore(MemorySecretStore()), opener: net.open, handshake: FakeHs.start);
+      final s = app.beginPairing(parsePairLink(link)!);
+      await expectLater(s.run(), throwsA(isA<PairFailed>().having((e) => e.step, 'step', PairStep.failed)));
+      expect(s.code, isNotNull);
+      expect(net.pipes.single.records.where((r) => r.kind == Kind.pairReveal), hasLength(1));
+      s.dispose();
     });
 
     testWidgets('a revoked phone shows removed and deletes its key only on Pair again', (tester) async {

@@ -287,6 +287,32 @@ void main() {
       expect(net.pipes.length, 1);
     });
 
+    test('a secret that arrives after the socket closed is wiped and never used', () async {
+      final net = FakeNet();
+      final gate = Completer<void>();
+      final secret = Uint8List.fromList(List.filled(32, 7));
+      final before = FakeHs.started;
+      final c = HostConnection(
+        secret: () async {
+          await gate.future;
+          return secret;
+        },
+        routes: RouteBook([lan]),
+        reconnect: false,
+        racer: RouteRacer(net.open),
+        handshake: FakeHs.start,
+      );
+      c.start();
+      await until(() => net.pipes.isNotEmpty);
+      net.pipes.single.hostClose(WsClose.normal);
+      await pumpEventQueue();
+      gate.complete();
+      await until(() => secret.every((b) => b == 0));
+      expect(FakeHs.started, before);
+      expect(net.pipes.single.sent, isEmpty);
+      await c.stop();
+    });
+
     test('UNKNOWN_KEY three times over two routes means removed', () async {
       final net = FakeNet();
       final rejectedOn = <String>[];

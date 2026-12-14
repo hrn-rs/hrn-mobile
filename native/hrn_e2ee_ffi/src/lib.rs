@@ -47,10 +47,13 @@ fn guard(f: impl FnOnce() -> Result<(), i32>) -> i32 {
 }
 
 /// # Safety
-/// `p` is null or valid for `len` bytes of reads.
+/// `p` is null or valid for `len` bytes of reads; `len` over `isize::MAX` is refused.
 unsafe fn input<'a>(p: *const u8, len: usize) -> Result<&'a [u8], i32> {
     if p.is_null() {
         return if len == 0 { Ok(&[]) } else { Err(HC_E_ARG) };
+    }
+    if len > isize::MAX as usize {
+        return Err(HC_E_ARG);
     }
     // SAFETY: non-null, and the caller guarantees `len` readable bytes.
     Ok(unsafe { std::slice::from_raw_parts(p, len) })

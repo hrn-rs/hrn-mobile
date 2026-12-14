@@ -326,7 +326,10 @@ class HostConnection extends ChangeNotifier {
     Future<void> hello() async {
       hs?.abandon();
       final s = await secret();
-      if (done.isCompleted) return;
+      if (done.isCompleted) {
+        s.fillRange(0, s.length, 0);
+        return;
+      }
       try {
         hs = _startHs(s, mode);
       } on E2eeException {
