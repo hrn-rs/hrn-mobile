@@ -4,10 +4,12 @@
 // crates/edge/e2ee/tests/vectors/pq-e2ee-v1.json at the hrn rev pinned in native/hrn_e2ee_ffi/Cargo.toml;
 // CI checks that the copy matches.
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrn_mobile/core/e2ee/ffi.dart';
 import 'package:hrn_mobile/core/e2ee/session.dart';
@@ -30,6 +32,28 @@ final proto = ascii.encode('hrn-pq-e2ee-v1');
 
 Uint8List seedOf(Map<String, dynamic> rand) =>
     Uint8List.fromList([...hex(rand['e_c']), ...hex(rand['d']), ...hex(rand['z'])]);
+
+/// Copies every buffer as it is freed.
+class FreeProbe implements Allocator {
+  final freed = <Uint8List>[];
+  final _sizes = <int, int>{};
+  int allocations = 0;
+
+  @override
+  Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
+    allocations++;
+    final p = calloc.allocate<T>(byteCount, alignment: alignment);
+    _sizes[p.address] = byteCount;
+    return p;
+  }
+
+  @override
+  void free(Pointer<NativeType> pointer) {
+    final n = _sizes.remove(pointer.address)!;
+    freed.add(Uint8List.fromList(pointer.cast<Uint8>().asTypedList(n)));
+    calloc.free(pointer);
+  }
+}
 
 Matcher throwsHc(int code) => throwsA(isA<E2eeException>().having((e) => e.code, 'code', code));
 
@@ -128,6 +152,48 @@ void main() {
         s.close();
       });
     }
+
+    group('native buffers', () {
+      late FreeProbe probe;
+      setUp(() => recordAllocator = probe = FreeProbe());
+      tearDown(() => recordAllocator = calloc);
+
+      test('seal wipes plaintext and output before freeing', () {
+        final s = v2Session();
+        final payload = List.filled(64, 0xAB);
+        final frame = s.seal(Kind.reqBody, 1, payload);
+        expect(frame.length, 64 + Hc.overhead);
+        final big = probe.freed.where((b) => b.length >= 64).toList();
+        expect(big, hasLength(2));
+        expect(big.every((b) => b.every((x) => x == 0)), isTrue);
+        s.close();
+      });
+
+      test('open wipes the plaintext buffer before freeing', () {
+        final s = v2Session();
+        final frame = hex(h2cFirst['frame']);
+        final rec = s.open(frame);
+        expect(rec.payload, isNotEmpty);
+        final out = probe.freed.where((b) => b.length == frame.length - Hc.overhead).single;
+        expect(out.every((x) => x == 0), isTrue);
+        s.close();
+      });
+
+      test('an oversized frame kills the session before any native allocation', () {
+        final s = v2Session();
+        expect(() => s.open(Uint8List(Hc.maxPayload + Hc.overhead + 1)), throwsHc(Hc.eParse));
+        expect(s.isClosed, isTrue);
+        expect(probe.allocations, 0);
+      });
+
+      test('an oversized payload is refused before any native allocation', () {
+        final s = v2Session();
+        expect(() => s.seal(Kind.reqBody, 1, Uint8List(Hc.maxPayload + 1)), throwsHc(Hc.eArg));
+        expect(s.isClosed, isFalse);
+        expect(probe.allocations, 0);
+        s.close();
+      });
+    });
 
     test('ctr 0 frame opened at ctr 1 fails and kills the session', () {
       final s = v2Session();

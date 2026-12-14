@@ -421,6 +421,32 @@ fn bad_mode_and_lengths_are_arg_errors() {
 }
 
 #[test]
+fn lengths_past_isize_max_are_arg_errors() {
+    let byte = 0u8;
+    let huge = isize::MAX as usize + 1;
+    assert_eq!(unsafe { input(&byte, huge) }.err(), Some(HC_E_ARG));
+    assert_eq!(unsafe { input(&byte, usize::MAX) }.err(), Some(HC_E_ARG));
+    assert_eq!(unsafe { input(&byte, 1) }.ok(), Some(&[0u8][..]));
+
+    let p = connect(&PSK, 0);
+    let (mut k, mut st, mut out, mut len) = (0u8, 0u32, [0u8; 8], 0usize);
+    let rc = unsafe {
+        hc_open(
+            p.sess,
+            &byte,
+            huge,
+            &mut k,
+            &mut st,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut len,
+        )
+    };
+    assert_eq!(rc, HC_E_ARG);
+    hc_free(p.sess);
+}
+
+#[test]
 fn stale_and_wrong_handles() {
     let (hs, ch) = start(&PSK, 0);
     let (_, sh) = host_respond(&ch, &HostKey::paired(&PSK));

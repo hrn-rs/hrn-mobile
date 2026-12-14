@@ -1,6 +1,8 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
+
 /// Status codes of `native/hrn_e2ee_ffi/include/hrn_e2ee.h`.
 abstract final class Hc {
   static const ok = 0;
@@ -151,9 +153,20 @@ HcBindings _load() {
   return b;
 }
 
+/// `HRN_E2EE_LIB`, honoured only in debug builds and in builds with `--dart-define=HRN_TEST_FFI=true`.
+@visibleForTesting
+String? libraryOverride(
+  Map<String, String> env, {
+  bool allowed = kDebugMode || const bool.fromEnvironment('HRN_TEST_FFI'),
+}) {
+  if (!allowed) return null;
+  final v = env['HRN_E2EE_LIB'];
+  return v == null || v.isEmpty ? null : v;
+}
+
 DynamicLibrary _openLibrary() {
-  final override = Platform.environment['HRN_E2EE_LIB'];
-  if (override != null && override.isNotEmpty) return DynamicLibrary.open(override);
+  final override = libraryOverride(Platform.environment);
+  if (override != null) return DynamicLibrary.open(override);
   if (Platform.isAndroid) return DynamicLibrary.open('libhrn_e2ee.so');
   // iOS links the static core into Runner (ios/HrnE2ee/HrnE2ee.xcconfig).
   if (Platform.isIOS) return DynamicLibrary.process();

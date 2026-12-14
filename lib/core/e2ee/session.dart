@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'ffi.dart';
 
@@ -72,6 +73,15 @@ Pointer<Uint8> _copyIn(Allocator a, List<int> bytes) {
   final p = a<Uint8>(bytes.isEmpty ? 1 : bytes.length);
   p.asTypedList(bytes.isEmpty ? 1 : bytes.length).setAll(0, bytes);
   return p;
+}
+
+/// Backs the record arenas; tests swap in an allocator that inspects buffers on free.
+@visibleForTesting
+Allocator recordAllocator = calloc;
+
+void _wipe(Pointer<Uint8> p, int len) {
+  final n = len == 0 ? 1 : len;
+  p.asTypedList(n).fillRange(0, n, 0);
 }
 
 void _check(String op, int rc) {
@@ -202,33 +212,47 @@ class E2eeSession implements RecordCodec {
   @override
   Uint8List seal(int kind, int stream, List<int> payload) {
     final s = _handle;
+    if (payload.length > Hc.maxPayload) throw const E2eeException('seal', Hc.eArg);
     return using((arena) {
       final pt = _copyIn(arena, payload);
       final cap = payload.length + Hc.overhead;
       final out = arena<Uint8>(cap);
-      final outLen = arena<Size>();
-      _check('seal', hc.seal(s, kind, stream, pt, payload.length, out, cap, outLen));
-      return Uint8List.fromList(out.asTypedList(outLen.value));
-    });
+      try {
+        final outLen = arena<Size>();
+        _check('seal', hc.seal(s, kind, stream, pt, payload.length, out, cap, outLen));
+        return Uint8List.fromList(out.asTypedList(outLen.value));
+      } finally {
+        _wipe(pt, payload.length);
+        _wipe(out, cap);
+      }
+    }, recordAllocator);
   }
 
   @override
   E2eeRecord open(List<int> frame) {
     final s = _handle;
+    if (frame.length > Hc.maxPayload + Hc.overhead) {
+      close();
+      throw const E2eeException('open', Hc.eParse);
+    }
     return using((arena) {
       final ct = _copyIn(arena, frame);
       final cap = frame.length > Hc.overhead ? frame.length - Hc.overhead : 1;
       final out = arena<Uint8>(cap);
-      final kind = arena<Uint8>();
-      final stream = arena<Uint32>();
-      final outLen = arena<Size>();
-      final rc = hc.open(s, ct, frame.length, kind, stream, out, cap, outLen);
-      if (rc != Hc.ok) {
-        close();
-        throw E2eeException('open', rc);
+      try {
+        final kind = arena<Uint8>();
+        final stream = arena<Uint32>();
+        final outLen = arena<Size>();
+        final rc = hc.open(s, ct, frame.length, kind, stream, out, cap, outLen);
+        if (rc != Hc.ok) {
+          close();
+          throw E2eeException('open', rc);
+        }
+        return E2eeRecord(kind.value, stream.value, Uint8List.fromList(out.asTypedList(outLen.value)));
+      } finally {
+        _wipe(out, cap);
       }
-      return E2eeRecord(kind.value, stream.value, Uint8List.fromList(out.asTypedList(outLen.value)));
-    });
+    }, recordAllocator);
   }
 
   @override

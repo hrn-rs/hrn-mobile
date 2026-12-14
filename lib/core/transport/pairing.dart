@@ -127,13 +127,21 @@ class PairingSession extends ChangeNotifier {
         final nH = _b64((rec.json as Map?)?['n_h']);
         final key = _sasKey;
         final nC = _nC;
+        _sasKey = null;
+        _nC = null;
         if (t == null || key == null || nC == null || nH == null || nH.length != 16) {
+          key?.fillRange(0, key.length, 0);
           t?.close('PROTOCOL');
+          _finish(PairStep.failed);
           return;
         }
-        code = sasCode(key, nC, nH);
-        key.fillRange(0, key.length, 0);
+        try {
+          code = sasCode(key, nC, nH);
+        } finally {
+          key.fillRange(0, key.length, 0);
+        }
         t.sendJson(Kind.pairReveal, {'n_c': _b64u(nC)});
+        nC.fillRange(0, nC.length, 0);
       case Kind.pairState:
         if ((rec.json as Map?)?['state'] == 'confirm' && code != null) {
           step = PairStep.code;
