@@ -27,6 +27,7 @@ class TabSession extends ChangeNotifier {
   ResumableStream? _stream;
   Timer? _coalesce;
   bool _disposed = false;
+  bool _paused = false;
   final _rand = Random();
 
   MuxTab? get tab => fleet.tab(tabId);
@@ -45,11 +46,19 @@ class TabSession extends ChangeNotifier {
         _notifyNow();
       },
     )..start();
+    _paused = fleet.paused;
+    if (_paused) _stream!.pause();
   }
 
   void resume() => _stream?.kick();
 
-  void _onFleet() => _schedule();
+  void _onFleet() {
+    if (fleet.paused != _paused) {
+      _paused = fleet.paused;
+      _paused ? _stream?.pause() : _stream?.resume();
+    }
+    _schedule();
+  }
 
   void _onFrame(SseFrame f) {
     if (f.event != 'tab') return;

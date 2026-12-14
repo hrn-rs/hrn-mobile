@@ -22,6 +22,9 @@ class FleetController extends ChangeNotifier {
   bool _disposed = false;
   bool _dropped = false;
 
+  /// In the background: the event stream is parked and tab sessions park theirs too.
+  bool paused = false;
+
   List<MuxTab> get tabs {
     final list = _tabs.values.toList()..sort((a, b) => a.index.compareTo(b.index));
     return list;
@@ -59,6 +62,7 @@ class FleetController extends ChangeNotifier {
         _notify();
       },
     )..start();
+    if (paused) _stream!.pause();
   }
 
   Future<void> refresh() async {
@@ -77,7 +81,19 @@ class FleetController extends ChangeNotifier {
     _notify();
   }
 
-  void resume() => _stream?.kick();
+  void pause() {
+    if (paused) return;
+    paused = true;
+    _stream?.pause();
+    _notify();
+  }
+
+  void resume() {
+    if (!paused) return _stream?.kick();
+    paused = false;
+    _stream?.resume();
+    _notify();
+  }
 
   void _onFrame(SseFrame f) {
     if (f.event != 'mux') return;

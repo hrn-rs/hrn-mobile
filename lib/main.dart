@@ -66,7 +66,14 @@ class _HrnAppState extends State<HrnApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.app.resume();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        widget.app.resume();
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        widget.app.background();
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
+    }
   }
 
   Future<void> _onLink(Uri uri) async {

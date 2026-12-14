@@ -592,6 +592,68 @@ void main() {
     await c.stop();
   });
 
+  group('background', () {
+    test('suspend closes the socket and nothing reconnects until resume', () async {
+      final net = FakeNet();
+      net.onOpen = acceptHandshake;
+      final c = conn(net);
+      await c.ready();
+      final first = net.pipes.single;
+      c.suspend();
+      expect(c.phase, ConnPhase.idle);
+      await until(() => first.isClosed);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(net.pipes.length, 1);
+      expect(c.phase, ConnPhase.idle);
+      await c.resume();
+      await until(() => net.pipes.length == 2 && c.phase == ConnPhase.established);
+      expect(net.pipes.last.isClosed, isFalse);
+      await c.stop();
+    });
+
+    test('suspend while the computer is offline stops the retry loop', () async {
+      final net = FakeNet();
+      net.behaviour[lan.url.toString()] = 'fail';
+      var opens = 0;
+      final c = HostConnection(
+        secret: () async => Uint8List(32),
+        routes: RouteBook([lan]),
+        racer: RouteRacer((u) {
+          opens++;
+          return net.open(u);
+        }),
+        handshake: FakeHs.start,
+        backoff: const [0],
+      );
+      c.start();
+      await until(() => opens >= 3);
+      c.suspend();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final parked = opens;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(opens, parked);
+      net.behaviour.remove(lan.url.toString());
+      net.onOpen = acceptHandshake;
+      await c.resume();
+      await until(() => c.phase == ConnPhase.established);
+      await c.stop();
+    });
+
+    test('a quick suspend and resume runs one loop, not two', () async {
+      final net = FakeNet();
+      net.onOpen = acceptHandshake;
+      final c = conn(net);
+      await c.ready();
+      c.suspend();
+      await c.resume();
+      await until(() => c.phase == ConnPhase.established && net.pipes.length == 2);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(net.pipes.length, 2);
+      expect(net.pipes.where((p) => !p.isClosed).length, 1);
+      await c.stop();
+    });
+  });
+
   test('e2e PING on resume; no PONG in time re-races', () async {
     final net = FakeNet();
     net.onOpen = acceptHandshake;
