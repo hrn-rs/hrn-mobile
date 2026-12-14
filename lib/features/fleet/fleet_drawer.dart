@@ -98,7 +98,8 @@ class _HostHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
     final h = app.host;
-    final live = fleet.streamState.name == 'live';
+    final word = app.connectionWord;
+    final live = word.isEmpty ? fleet.streamState.name == 'live' : app.connection!.tunnel != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
       child: Surface(
@@ -157,9 +158,12 @@ class _HostHeader extends StatelessWidget {
                         Flexible(
                           child: Mono(
                             [
-                              live
-                                  ? 'connected'
-                                  : (fleet.streamState.name == 'offline' ? 'reconnecting' : 'connecting'),
+                              if (word.isNotEmpty)
+                                word
+                              else
+                                live
+                                    ? 'connected'
+                                    : (fleet.streamState.name == 'offline' ? 'reconnecting' : 'connecting'),
                               if (h != null && h.version.isNotEmpty) 'v${h.version}',
                               if (h != null) h.role.name,
                             ].join('  \u00B7  '),

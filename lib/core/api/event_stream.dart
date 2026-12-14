@@ -20,8 +20,8 @@ class ResumableStream {
     this.onResync,
     this.onState,
     this.initialSeq = 0,
-    Delay? delay,
-  }) : _delay = delay ?? ((d) => Future<void>.delayed(d));
+    this._delay,
+  });
 
   final HrnApi api;
   final String path;
@@ -29,7 +29,7 @@ class ResumableStream {
   final void Function(Json data)? onResync;
   final void Function(StreamState state)? onState;
   final int initialSeq;
-  final Delay _delay;
+  final Delay? _delay;
 
   late int lastSeq = initialSeq;
   StreamState state = StreamState.closed;
@@ -37,6 +37,7 @@ class ResumableStream {
   bool _running = false;
   http.Client? _client;
   Completer<void>? _wake;
+  Timer? _timer;
 
   static const _backoff = [500, 1000, 2000, 4000, 8000, 10000];
 
@@ -50,7 +51,8 @@ class ResumableStream {
     _running = false;
     _client?.close();
     _client = null;
-    _wake?.complete();
+    _timer?.cancel();
+    if (_wake?.isCompleted == false) _wake!.complete();
     _wake = null;
     _setState(StreamState.closed);
   }
@@ -119,7 +121,17 @@ class ResumableStream {
       final ms = _backoff[(attempts.clamp(0, _backoff.length - 1))];
       final wake = Completer<void>();
       _wake = wake;
-      await Future.any([_delay(Duration(milliseconds: ms)), wake.future]);
+      final delay = _delay;
+      if (delay != null) {
+        await Future.any([delay(Duration(milliseconds: ms)), wake.future]);
+      } else {
+        // A cancellable timer, so a stopped stream leaves nothing pending.
+        _timer = Timer(Duration(milliseconds: ms), () {
+          if (!wake.isCompleted) wake.complete();
+        });
+        await wake.future;
+        _timer?.cancel();
+      }
       _wake = null;
     }
   }
