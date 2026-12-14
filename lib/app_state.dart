@@ -13,12 +13,14 @@ import 'core/transport/pipe.dart';
 import 'core/transport/racer.dart';
 import 'core/transport/routes.dart';
 import 'features/fleet/fleet_controller.dart';
+import 'features/update/update_controller.dart';
 
 class AppState extends ChangeNotifier {
-  AppState(this.store, {this.clientFactory, this.opener, this.handshake});
+  AppState(this.store, {this.clientFactory, this.opener, this.handshake, this.updates});
 
   final HostStore store;
   final ClientFactory? clientFactory;
+  final UpdateController? updates;
 
   /// Test seams for the e2ee transport.
   final PipeOpener? opener;
@@ -46,6 +48,11 @@ class AppState extends ChangeNotifier {
     _connect();
     ready = true;
     notifyListeners();
+    final u = updates;
+    if (u != null) {
+      await u.load();
+      unawaited(u.maybeCheck());
+    }
   }
 
   void _connect() {
@@ -250,6 +257,7 @@ class AppState extends ChangeNotifier {
   void resume() {
     unawaited(connection?.resume());
     fleet?.resume();
+    unawaited(updates?.maybeCheck());
   }
 
   @override
@@ -257,6 +265,7 @@ class AppState extends ChangeNotifier {
     fleet?.dispose();
     api?.close();
     connection?.dispose();
+    updates?.dispose();
     super.dispose();
   }
 }

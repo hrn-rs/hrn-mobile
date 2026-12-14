@@ -177,14 +177,22 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum hrn-mobile.apk hrn-mobile-unsigned.ipa > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          assets="dist/hrn-mobile.apk dist/hrn-mobile-unsigned.ipa dist/SHA256SUMS.txt"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/hrn-mobile.apk dist/hrn-mobile-unsigned.ipa --clobber
+            gh release upload "$GITHUB_REF_NAME" $assets --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/hrn-mobile.apk dist/hrn-mobile-unsigned.ipa \
+            gh release create "$GITHUB_REF_NAME" $assets \
               --title "hrn-mobile $GITHUB_REF_NAME" --generate-notes --latest
           fi

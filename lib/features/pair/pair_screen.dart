@@ -11,6 +11,8 @@ import '../../core/transport/pairing.dart';
 import '../../core/theme/tokens.dart';
 import '../../ui/mark.dart';
 import '../../ui/primitives.dart';
+import '../settings/settings_screen.dart';
+import '../update/update_views.dart';
 
 String pairErrorText(Object e) {
   if (e is PairFailed) {
@@ -219,9 +221,19 @@ class _PairScreenState extends State<PairScreen> {
                               tooltip: 'Back',
                               onPressed: () => Navigator.of(context).pop(),
                             ),
+                          const Spacer(),
+                          if (widget.app.updates != null)
+                            HrnIconButton(
+                              key: const ValueKey('open-settings'),
+                              icon: const Icon(Icons.settings_outlined),
+                              tooltip: 'Settings',
+                              onPressed: () => Navigator.of(context)
+                                  .push(MaterialPageRoute(builder: (_) => SettingsScreen(updates: widget.app.updates))),
+                            ),
                         ],
                       ),
                     ),
+                    UpdateBanner(updates: widget.app.updates, padding: const EdgeInsets.only(top: 8)),
                     SizedBox(height: box.maxHeight * 0.08),
                     const Align(alignment: Alignment.centerLeft, child: MarkTile(size: 60)),
                     const SizedBox(height: 26),
