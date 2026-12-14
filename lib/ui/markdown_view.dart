@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/tokens.dart';
 
 /// Assistant prose: GitHub-flavoured markdown drawn with hrn tokens only.
-class MarkdownView extends StatelessWidget {
+class MarkdownView extends StatefulWidget {
   const MarkdownView(this.source, {super.key, this.color, this.size = 15});
 
   final String source;
@@ -12,11 +12,37 @@ class MarkdownView extends StatelessWidget {
   final double size;
 
   @override
+  State<MarkdownView> createState() => _MarkdownViewState();
+}
+
+/// Streaming rebuilds the whole transcript list once per frame; unchanged blocks hand back the
+/// same widget so Flutter skips the parse and the subtree.
+class _MarkdownViewState extends State<MarkdownView> {
+  Widget? _built;
+  String? _source;
+  Color? _color;
+  double? _size;
+  HrnTokens? _tokens;
+
+  @override
   Widget build(BuildContext context) {
     final t = HrnTokens.of(context);
+    final w = widget;
+    final cached = _built;
+    if (cached != null && _source == w.source && _color == w.color && _size == w.size && identical(_tokens, t)) {
+      return cached;
+    }
+    _source = w.source;
+    _color = w.color;
+    _size = w.size;
+    _tokens = t;
+    return _built = _render(t);
+  }
+
+  Widget _render(HrnTokens t) {
     final doc = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored, encodeHtml: false);
-    final nodes = doc.parseLines(source.replaceAll('\r\n', '\n').split('\n'));
-    final r = _Renderer(t, color ?? t.ink2, size);
+    final nodes = doc.parseLines(widget.source.replaceAll('\r\n', '\n').split('\n'));
+    final r = _Renderer(t, widget.color ?? t.ink2, widget.size);
     final children = r.blocks(nodes);
     return SelectionArea(
       child: Column(
