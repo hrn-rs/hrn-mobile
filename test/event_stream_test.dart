@@ -15,16 +15,41 @@ class Script {
   final List<(int, String)> bodies;
   final requests = <http.BaseRequest>[];
 
-  http.Client client() => MockClient.streaming((req, _) async {
-    requests.add(req);
-    final i = requests.length - 1;
-    if (i >= bodies.length) {
-      // Holds the connection open, as a live stream would.
-      return http.StreamedResponse(StreamController<List<int>>().stream, 200);
+  final _held = <StreamController<List<int>>>[];
+
+  http.Client client() => _Closing(
+    this,
+    MockClient.streaming((req, _) async {
+      requests.add(req);
+      final i = requests.length - 1;
+      if (i >= bodies.length) {
+        // Holds the connection open, as a live stream would, until the client closes.
+        final held = StreamController<List<int>>();
+        _held.add(held);
+        return http.StreamedResponse(held.stream, 200);
+      }
+      final (status, body) = bodies[i];
+      return http.StreamedResponse(Stream.value(utf8.encode(body)), status);
+    }),
+  );
+}
+
+class _Closing extends http.BaseClient {
+  _Closing(this.script, this.inner);
+
+  final Script script;
+  final http.Client inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => inner.send(request);
+
+  @override
+  void close() {
+    for (final c in script._held) {
+      unawaited(c.close());
     }
-    final (status, body) = bodies[i];
-    return http.StreamedResponse(Stream.value(utf8.encode(body)), status);
-  });
+    script._held.clear();
+  }
 }
 
 Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
@@ -50,6 +75,34 @@ void main() {
     expect(second.url.queryParameters['after_seq'], '7');
     expect(second.headers['Last-Event-ID'], '7');
     expect(s.lastSeq, 8);
+  });
+
+  test('pause parks the stream with no requests until resume, which continues from the last seq', () async {
+    final script = Script([(200, 'id: 7\nevent: tab\ndata: a\n\n')]);
+    final api = HrnApi(base: 'http://h:1', clientFactory: script.client);
+    final states = <StreamState>[];
+    final s = ResumableStream(
+      api: api,
+      path: '/api/mux/events',
+      onFrame: (_) {},
+      onState: states.add,
+      delay: (_) async {},
+    )..start();
+    await settle();
+    expect(script.requests.length, 2);
+    s.pause();
+    await settle();
+    final parked = script.requests.length;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(script.requests.length, parked);
+    expect(s.state, StreamState.offline);
+    expect(s.attempts, 0);
+    s.resume();
+    await settle();
+    expect(script.requests.length, parked + 1);
+    expect(script.requests.last.url.queryParameters['after_seq'], '7');
+    expect(s.state, StreamState.live);
+    s.stop();
   });
 
   test('resync reports to the caller and moves the cursor to latest_seq', () async {

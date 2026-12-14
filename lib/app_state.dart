@@ -16,7 +16,14 @@ import 'features/fleet/fleet_controller.dart';
 import 'features/update/update_controller.dart';
 
 class AppState extends ChangeNotifier {
-  AppState(this.store, {this.clientFactory, this.opener, this.handshake, this.updates});
+  AppState(
+    this.store, {
+    this.clientFactory,
+    this.opener,
+    this.handshake,
+    this.updates,
+    this.backgroundGrace = const Duration(seconds: 20),
+  });
 
   final HostStore store;
   final ClientFactory? clientFactory;
@@ -25,6 +32,11 @@ class AppState extends ChangeNotifier {
   /// Test seams for the e2ee transport.
   final PipeOpener? opener;
   final HandshakeStarter? handshake;
+
+  /// A quick app switch keeps the session; after this the sockets close until resume.
+  final Duration backgroundGrace;
+  Timer? _toBackground;
+  bool _background = false;
 
   bool ready = false;
   HrnApi? api;
@@ -254,7 +266,20 @@ class AppState extends ChangeNotifier {
     await store.setPref('theme', mode.name);
   }
 
+  void background() {
+    if (_background) return;
+    _toBackground ??= Timer(backgroundGrace, () {
+      _toBackground = null;
+      _background = true;
+      fleet?.pause();
+      connection?.suspend();
+    });
+  }
+
   void resume() {
+    _toBackground?.cancel();
+    _toBackground = null;
+    _background = false;
     unawaited(connection?.resume());
     fleet?.resume();
     unawaited(updates?.maybeCheck());
@@ -262,6 +287,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _toBackground?.cancel();
     fleet?.dispose();
     api?.close();
     connection?.dispose();

@@ -35,6 +35,7 @@ class ResumableStream {
   StreamState state = StreamState.closed;
   int attempts = 0;
   bool _running = false;
+  bool _paused = false;
   http.Client? _client;
   Completer<void>? _wake;
   Timer? _timer;
@@ -55,6 +56,19 @@ class ResumableStream {
     if (_wake?.isCompleted == false) _wake!.complete();
     _wake = null;
     _setState(StreamState.closed);
+  }
+
+  /// Background: drops the connection and waits with no timer until [resume].
+  void pause() {
+    if (_paused) return;
+    _paused = true;
+    kick();
+  }
+
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    kick();
   }
 
   /// Drops the current connection and reconnects right away (app resumed, network changed).
@@ -78,6 +92,13 @@ class ResumableStream {
 
   Future<void> _loop() async {
     while (_running) {
+      if (_paused) {
+        final wake = Completer<void>();
+        _wake = wake;
+        await wake.future;
+        _wake = null;
+        continue;
+      }
       _setState(StreamState.connecting);
       final client = api.newStreamClient();
       _client = client;
@@ -116,8 +137,9 @@ class ResumableStream {
         if (identical(_client, client)) _client = null;
       }
       if (!_running) break;
-      if (!gotFrame) attempts++;
       _setState(StreamState.offline);
+      if (_paused) continue;
+      if (!gotFrame) attempts++;
       final ms = _backoff[(attempts.clamp(0, _backoff.length - 1))];
       final wake = Completer<void>();
       _wake = wake;

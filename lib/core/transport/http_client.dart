@@ -54,6 +54,7 @@ class TunnelHttpClient extends http.BaseClient {
       } on ConnectionClosed catch (e) {
         throw http.ClientException('Not connected (${e.phase.name})', request.url);
       }
+      if (_closed) throw http.ClientException('client closed', request.url);
       TunnelStream? s;
       try {
         s = await tunnel.request(request.method, path, headers: headers, body: body, probe: !sse);

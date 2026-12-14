@@ -108,6 +108,7 @@ class HostConnection extends ChangeNotifier {
   Map<String, dynamic>? session;
   Tunnel? _tunnel;
   bool _running = false;
+  int _epoch = 0;
   bool _visible = true;
   int _attempts = 0;
   DateTime? _backoffSince;
@@ -159,8 +160,10 @@ class HostConnection extends ChangeNotifier {
   void start() {
     if (_running || stopped) return;
     _running = true;
-    unawaited(_loop());
+    unawaited(_loop(++_epoch));
   }
+
+  bool _live(int epoch) => _running && epoch == _epoch;
 
   /// The established tunnel, waiting through reconnects.
   Future<Tunnel> ready() {
@@ -185,9 +188,21 @@ class HostConnection extends ChangeNotifier {
     if (visible) kick();
   }
 
+  /// Background: closes the socket and stops reconnecting until [resume] (spec 7.2: no
+  /// sockets in the background). Pending [ready] calls wait for the resume.
+  void suspend() {
+    _visible = false;
+    if (!_running) return;
+    _running = false;
+    _drop();
+    kick();
+    _set(ConnPhase.idle);
+  }
+
   /// Back from the background: an e2e PING proves the session, otherwise race (spec 5.5).
   Future<void> resume() async {
     _visible = true;
+    if (!_running && !stopped) return start();
     final t = tunnel;
     if (t == null) return kick();
     if (!await t.ping(e2ePingTimeout)) _drop();
@@ -230,14 +245,14 @@ class HostConnection extends ChangeNotifier {
   List<HostRoute> _order() =>
       _routes.raceOrder(lastWinner: _lastWinner).where((r) => allowInsecure || r.url.scheme == 'wss').toList();
 
-  Future<void> _loop() async {
-    while (_running && !stopped) {
+  Future<void> _loop(int epoch) async {
+    while (_live(epoch) && !stopped) {
       _set(ConnPhase.racing);
       RaceWin win;
       try {
         win = await _racer.race(_order());
       } on RaceFailed {
-        if (!_running) break;
+        if (!_live(epoch)) break;
         if (!reconnect) {
           failure = null;
           _set(ConnPhase.failed);
@@ -246,12 +261,12 @@ class HostConnection extends ChangeNotifier {
         await _backoff();
         continue;
       }
-      if (!_running) {
+      if (!_live(epoch)) {
         unawaited(win.pipe.close());
         break;
       }
       final out = await _run(win);
-      if (!_running || stopped) break;
+      if (!_live(epoch) || stopped) break;
       if (!reconnect) {
         _set(out == _Outcome.ended ? ConnPhase.closed : ConnPhase.failed);
         break;
@@ -262,7 +277,7 @@ class HostConnection extends ChangeNotifier {
       }
       await _backoff();
     }
-    _running = false;
+    if (epoch == _epoch) _running = false;
   }
 
   Future<void> _backoff() async {
