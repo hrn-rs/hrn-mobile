@@ -109,7 +109,7 @@ class TabSession extends ChangeNotifier {
     fleet.put(await api.cancelQueued(tabId, queuedId));
   });
 
-  Future<bool> stop() => _run('stop', () => api.stop(tabId));
+  Future<bool> stop() => _run('stop', () => api.stop(tabId, turnId: transcript.turns.lastOrNull?.turnId));
 
   Future<bool> approve(ApprovalRequest r, {bool always = false}) => _run(always ? 'always' : 'approve', () async {
     await api.approve(tabId, r.id, scope: always ? (r.alwaysScope ?? 'once') : 'once');

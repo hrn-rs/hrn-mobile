@@ -78,12 +78,29 @@ void _check(String op, int rc) {
   if (rc != Hc.ok) throw E2eeException(op, rc);
 }
 
+/// Seals outgoing and opens incoming records of one session.
+abstract interface class RecordCodec {
+  Uint8List seal(int kind, int stream, List<int> payload);
+
+  /// Throws [E2eeException]; the session is dead after any error.
+  E2eeRecord open(List<int> frame);
+  void close();
+}
+
+/// The client side of one handshake attempt.
+abstract interface class ClientHs {
+  Uint8List get clientHello;
+  HandshakeResult finish(List<int> serverHello);
+  void abandon();
+}
+
 /// A client handshake in flight: [clientHello] goes out, the ServerHello comes back into [finish].
-class ClientHandshake {
+class ClientHandshake implements ClientHs {
   ClientHandshake._(this._hs, this.mode, this.clientHello);
 
   int? _hs;
   final HsMode mode;
+  @override
   final Uint8List clientHello;
 
   /// Starts a handshake. The native side copies [secret] and zeroizes its copy;
@@ -125,6 +142,7 @@ class ClientHandshake {
 
   /// Verifies the ServerHello. The handshake handle is spent whatever the result:
   /// a failed handshake starts over with a fresh ClientHello.
+  @override
   HandshakeResult finish(List<int> serverHello) {
     final hs = _hs;
     if (hs == null) throw const E2eeException('client_finish', Hc.eHandle);
@@ -148,6 +166,7 @@ class ClientHandshake {
   }
 
   /// Drops a handshake that will not be finished.
+  @override
   void abandon() {
     final hs = _hs;
     _hs = null;
@@ -159,7 +178,7 @@ class HandshakeResult {
   const HandshakeResult(this.clientFinished, this.session, this.sasKey);
 
   final Uint8List clientFinished;
-  final E2eeSession session;
+  final RecordCodec session;
 
   /// K_sas in pairing mode, null for a paired session.
   final Uint8List? sasKey;
@@ -167,7 +186,7 @@ class HandshakeResult {
 
 /// An established session: sealing and opening records with the session's counters.
 /// Any error from [open] other than [Hc.eSpace] kills the session.
-class E2eeSession {
+class E2eeSession implements RecordCodec {
   E2eeSession._(this._sess);
 
   int? _sess;
@@ -180,6 +199,7 @@ class E2eeSession {
     return s;
   }
 
+  @override
   Uint8List seal(int kind, int stream, List<int> payload) {
     final s = _handle;
     return using((arena) {
@@ -192,6 +212,7 @@ class E2eeSession {
     });
   }
 
+  @override
   E2eeRecord open(List<int> frame) {
     final s = _handle;
     return using((arena) {
@@ -210,6 +231,7 @@ class E2eeSession {
     });
   }
 
+  @override
   void close() {
     final s = _sess;
     _sess = null;

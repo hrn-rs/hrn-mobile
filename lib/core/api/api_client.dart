@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'dart:math';
+
 import 'package:http/http.dart' as http;
 
+import '../transport/connection.dart';
+import '../transport/http_client.dart';
 import 'models.dart';
 
 export 'models.dart';
@@ -43,6 +47,10 @@ class HrnApi {
     : _factory = clientFactory ?? http.Client.new {
     _client = _factory();
   }
+
+  /// Requests travel as records over the paired host's e2ee tunnel.
+  HrnApi.overTunnel(HostConnection connection, {Duration timeout = const Duration(seconds: 12)})
+    : this(base: 'tunnel://host', clientFactory: () => TunnelHttpClient(connection), timeout: timeout);
 
   final String base;
   final String? token;
@@ -122,7 +130,8 @@ class HrnApi {
           await _send(
             'POST',
             '/api/mux/tabs/${Uri.encodeComponent(tabId)}/prompt',
-            body: {'prompt': text, 'client_msg_id': ?clientMsgId, if (steer) 'mode': 'steer'},
+            // The tunnel re-sends prompts after a drop, so the id is always there to dedupe on.
+            body: {'prompt': text, 'client_msg_id': clientMsgId ?? _msgId(), if (steer) 'mode': 'steer'},
           ),
         ),
       );
@@ -137,7 +146,15 @@ class HrnApi {
     ),
   );
 
-  Future<void> stop(String tabId) => _send('POST', '/api/mux/tabs/${Uri.encodeComponent(tabId)}/cancel');
+  /// [turnId] scopes the cancel to the running turn, so a re-sent cancel cannot stop the next one.
+  Future<void> stop(String tabId, {String? turnId}) => _send(
+    'POST',
+    '/api/mux/tabs/${Uri.encodeComponent(tabId)}/cancel',
+    body: turnId == null || turnId.isEmpty ? null : {'turn_id': turnId},
+  );
+
+  static final _rand = Random();
+  static String _msgId() => 'm${DateTime.now().microsecondsSinceEpoch}${_rand.nextInt(1 << 20)}';
 
   Future<void> approve(String tabId, String approvalId, {String scope = 'once'}) => _send(
     'POST',

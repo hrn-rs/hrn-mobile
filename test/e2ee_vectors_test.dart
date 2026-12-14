@@ -40,7 +40,7 @@ void main() {
 
   E2eeSession v2Session() {
     final hs = ClientHandshake.startSeeded(hex(v2['psk']), HsMode.paired, seedOf(v2['rand']));
-    return hs.finish(hex(v2['sh'])).session;
+    return hs.finish(hex(v2['sh'])).session as E2eeSession;
   }
 
   setUpAll(() {
