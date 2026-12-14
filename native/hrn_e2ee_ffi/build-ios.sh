@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds ios/HrnE2ee/HrnE2ee.xcframework: a device slice and a fat simulator slice.
+# Runner links it through ios/HrnE2ee/HrnE2ee.xcconfig, so run this before any iOS build.
 set -euo pipefail
 cd "$(dirname "$0")"
 
