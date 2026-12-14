@@ -69,7 +69,7 @@ class UpdateController extends ChangeNotifier {
     try {
       await checker.check(cache);
       await cache.save(prefs);
-      if (!quiet && !available) info = 'hrn $current is the latest version.';
+      if (!quiet && !available) info = 'hrn-mobile $current is the latest version.';
     } catch (e) {
       if (!quiet) error = describe(e);
     } finally {
