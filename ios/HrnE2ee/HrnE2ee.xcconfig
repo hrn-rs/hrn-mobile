@@ -1,7 +1,9 @@
 // Links the native core built by native/hrn_e2ee_ffi/build-ios.sh into Runner.
 // Dart looks the hc_* symbols up at runtime (DynamicLibrary.process), so nothing references
-// them at link time: force_load keeps them, and global symbols must survive stripping.
+// them at link time: force_load pulls the library in, -u keeps the entry points through
+// dead stripping, and global symbols must survive the strip step.
 HRN_E2EE_SLICE[sdk=iphoneos*] = ios-arm64
 HRN_E2EE_SLICE[sdk=iphonesimulator*] = ios-arm64_x86_64-simulator
-OTHER_LDFLAGS = $(inherited) -force_load "$(PROJECT_DIR)/HrnE2ee/HrnE2ee.xcframework/$(HRN_E2EE_SLICE)/libhrn_e2ee.a"
+OTHER_LDFLAGS = $(inherited) -force_load "$(PROJECT_DIR)/HrnE2ee/HrnE2ee.xcframework/$(HRN_E2EE_SLICE)/libhrn_e2ee.a" $(HRN_E2EE_ROOTS)
+HRN_E2EE_ROOTS = -Wl,-u,_hc_abi_version -Wl,-u,_hc_client_start -Wl,-u,_hc_client_finish -Wl,-u,_hc_sas -Wl,-u,_hc_seal -Wl,-u,_hc_open -Wl,-u,_hc_free
 STRIP_STYLE = non-global
